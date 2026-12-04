@@ -37,15 +37,34 @@ const askConfirm = async (msg, title = 'تأكيد الإجراء') => {
   return window.confirm(msg);
 };
 
+const countVaultLines = (txt) => String(txt || '').split('\n').map(s => s.trim()).filter(Boolean).length;
+
+const translateChunk = async (chunk) => {
+  const res = await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(chunk)}&langpair=ar|en`);
+  const data = await res.json();
+  return data?.responseData?.translatedText || chunk;
+};
+
 window.translateArToEn = async (text) => {
   const clean = String(text || '').trim();
   if (!clean) return '';
   try {
-    const res = await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(clean.slice(0, 450))}&langpair=ar|en`);
-    const data = await res.json();
-    if (data && data.responseData && data.responseData.translatedText) {
-      return data.responseData.translatedText;
+    if (clean.length <= 450) {
+      return await translateChunk(clean);
     }
+    const lines = clean.split('\n');
+    const out = [];
+    let buffer = '';
+    for (const line of lines) {
+      if ((buffer + '\n' + line).length > 430) {
+        if (buffer) out.push(await translateChunk(buffer));
+        buffer = line.length > 430 ? line.slice(0, 430) : line;
+      } else {
+        buffer = buffer ? `${buffer}\n${line}` : line;
+      }
+    }
+    if (buffer) out.push(await translateChunk(buffer));
+    return out.join('\n');
   } catch (e) {
     console.error("Translation Error:", e);
   }
@@ -251,7 +270,16 @@ window.injectAdminDashboard = () => {
         <div id="adminLowStockAlert"></div>
       </div>
       <div class="admin-section"><h4>🖼️ إدارة كافر الموقع الثابت (Hero Banner)</h4><div class="grid-2"><div class="form-group"><label>عنوان (عربي)</label><input type="text" id="heroTitleAr"></div><div class="form-group"><label>عنوان (En)</label><input type="text" id="heroTitleEn"></div></div><div class="form-group"><label>وصف (عربي)</label><textarea id="heroDescAr" rows="2"></textarea></div><div class="form-group"><label>وصف (En)</label><textarea id="heroDescEn" rows="2"></textarea></div><div class="grid-2"><div class="form-group"><label>نص الزر (عربي)</label><input type="text" id="heroBtnAr"></div><div class="form-group"><label>نص الزر (En)</label><input type="text" id="heroBtnEn"></div></div><div class="form-group"><label>صورة خلفية</label><input type="file" id="heroBgFileInput" accept="image/*" class="file-input-styled"></div><button type="button" class="submit-btn" style="width:100%;" onclick="window.saveHeroConfig()">💾 حفظ إعدادات الكافر</button></div>
-      <div class="admin-section"><h4>⚡ إعدادات العروض</h4><div class="form-group"><label>نص الإعلان</label><input type="text" id="admBannerAr"></div><div class="form-group"><label>موعد الانتهاء</label><input type="datetime-local" id="admBannerExpiry" class="file-input-styled"></div><button type="button" class="submit-btn" style="width:100%;" onclick="window.saveBannerSettings()">💾 حفظ إعدادات العروض</button></div>
+      <div class="admin-section">
+        <h4>⚡ إعدادات شريط الإعلانات العلوي والعروض</h4>
+        <div class="toggle-row" style="margin-bottom:12px;"><label class="switch"><input type="checkbox" id="admAnnouncementEnabled" checked><span class="slider"></span></label><span>إظهار شريط الإعلانات في أعلى الموقع</span></div>
+        <div class="grid-2">
+          <div class="form-group"><label>نص الإعلان (عربي)</label><input type="text" id="admBannerAr" placeholder="اتركه فارغاً لإخفاء الشريط تلقائياً"></div>
+          <div class="form-group"><label>نص الإعلان (En - اختياري)</label><input type="text" id="admBannerEn" placeholder="Leave blank to use Arabic text"></div>
+        </div>
+        <div class="form-group"><label>موعد انتهاء العد التنازلي (اختياري)</label><input type="datetime-local" id="admBannerExpiry" class="file-input-styled"></div>
+        <button type="button" class="submit-btn" style="width:100%;" onclick="window.saveBannerSettings()">💾 حفظ إعدادات الإعلان</button>
+      </div>
       <div class="admin-section"><h4>🖼️ إدارة السلايدر المتحرك (أقصى حد 6)</h4><div class="form-group"><label>العنوان</label><input type="text" id="slideTitleInput"></div><div class="form-group"><label>الوصف</label><input type="text" id="slideDescInput"></div><div class="form-group"><label>الرابط (اختياري)</label><input type="text" id="slideLinkInput" placeholder="?product=123"></div><div class="form-group"><label>الصورة</label><input type="file" id="slideImgFileInput" accept="image/*" class="file-input-styled"></div><button type="button" class="submit-btn" id="saveSlideBtn" style="width:100%; margin-bottom:15px;" onclick="window.addSlide()">➕ إضافة للسلايدر</button><div id="adminSlidesList"></div></div>
     </div>
 
@@ -309,8 +337,12 @@ window.injectAdminDashboard = () => {
         <div class="admin-sub-section">
           <h5 style="color: var(--accent-purple);">🎁 عروض الباندل المزدوج (Bundle Deals)</h5>
           <div class="grid-2">
-            <div class="form-group"><label>ID المنتج الإضافي للباندل</label><input type="text" id="newProdBundleId" placeholder="اكتب ID المنتج الثاني..."></div>
-            <div class="form-group"><label>نسبة خصم الباندل (%)</label><input type="number" id="newProdBundleDiscount" placeholder="مثال: 15"></div>
+            <div class="form-group"><label>المنتج الإضافي للباندل</label><select id="newProdBundleId" onchange="window.onBundleProductChange()"><option value="">-- بدون باندل --</option></select></div>
+            <div class="form-group"><label>باقة المنتج الإضافي (اختياري)</label><select id="newProdBundleTargetVariant" onchange="window.updateBundleAdminPreview()"><option value="">-- أول باقة متاحة --</option></select></div>
+          </div>
+          <div class="grid-2">
+            <div class="form-group"><label>نسبة خصم الباندل (%)</label><input type="number" id="newProdBundleDiscount" placeholder="مثال: 15" oninput="window.updateBundleAdminPreview()"></div>
+            <div class="form-group"><label>معاينة سعر الباندل</label><div id="bundleAdminPreviewBox" style="padding:10px; border-radius:8px; background:var(--bg-color); border:1px solid var(--border-color); font-size:12.5px; color:var(--text-muted);">اختر المنتج ونسبة الخصم للمعاينة.</div></div>
           </div>
         </div>
 
@@ -325,7 +357,11 @@ window.injectAdminDashboard = () => {
             </div>
             <div class="form-group"><label>رابط تسليم خارجي (للبرامج)</label><input type="text" id="newProdExternalLink" placeholder="https://..."></div>
           </div>
-          <div class="form-group" style="margin-bottom:0;"><label>🏦 الخزنة العامة للأكواد (للمنتج بدون باقات - كود في كل سطر)</label><textarea id="newProdVault" style="font-family: monospace; direction: ltr;" rows="3" placeholder="كود في كل سطر..."></textarea></div>
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:6px;">
+            <label style="margin:0;">🏦 الخزنة العامة للأكواد (للمنتج بدون باقات - كود في كل سطر)</label>
+            <button type="button" class="cancel-btn" style="padding:4px 10px; font-size:11.5px;" onclick="window.syncStockFromVault()">🔄 مطابقة المخزون مع الخزنة</button>
+          </div>
+          <div class="form-group" style="margin-bottom:0;"><textarea id="newProdVault" style="font-family: monospace; direction: ltr;" rows="3" placeholder="كود في كل سطر..."></textarea></div>
         </div>
 
         <div class="admin-sub-section">
@@ -353,8 +389,18 @@ window.injectAdminDashboard = () => {
           <h5>🖼️ الوسائط والصور</h5>
           <div class="form-group"><label>رابط فيديو يوتيوب (Trailer)</label><input type="text" id="newProdTrailer" placeholder="https://youtube.com/watch?v=..."></div>
           <div class="grid-2">
-            <div><label>صورة الغلاف (مربع)</label><input type="file" id="newProdImgFileInput" accept="image/*" class="file-input-styled" onchange="window.previewImage(this, 'previewCover')"><div id="previewCover" class="image-preview-box"><span>معاينة الغلاف</span></div></div>
-            <div><label>البانر الداخلي (مستطيل)</label><input type="file" id="newProdBannerFileInput" accept="image/*" class="file-input-styled" onchange="window.previewImage(this, 'previewBanner')"><div id="previewBanner" class="image-preview-box"><span>معاينة البانر</span></div></div>
+            <div>
+              <div style="display:flex; justify-content:space-between; align-items:center;"><label>صورة الغلاف (مربع)</label><button type="button" class="delete-btn" style="padding:2px 8px; font-size:11px;" onclick="window.clearProductImageField('cover')">حذف ✕</button></div>
+              <input type="file" id="newProdImgFileInput" accept="image/*" class="file-input-styled" onchange="window.previewImage(this, 'previewCover')">
+              <input type="text" id="newProdImgUrlInput" placeholder="أو الصق رابط صورة مباشر (https://...)" style="margin-top:6px;" oninput="window.syncImageUrlPreview('newProdImgUrlInput', 'previewCover')">
+              <div id="previewCover" class="image-preview-box"><span>معاينة الغلاف</span></div>
+            </div>
+            <div>
+              <div style="display:flex; justify-content:space-between; align-items:center;"><label>البانر الداخلي (مستطيل)</label><button type="button" class="delete-btn" style="padding:2px 8px; font-size:11px;" onclick="window.clearProductImageField('banner')">حذف ✕</button></div>
+              <input type="file" id="newProdBannerFileInput" accept="image/*" class="file-input-styled" onchange="window.previewImage(this, 'previewBanner')">
+              <input type="text" id="newProdBannerUrlInput" placeholder="أو الصق رابط بانر مباشر (https://...)" style="margin-top:6px;" oninput="window.syncImageUrlPreview('newProdBannerUrlInput', 'previewBanner')">
+              <div id="previewBanner" class="image-preview-box"><span>معاينة البانر</span></div>
+            </div>
           </div>
           <div class="form-group" style="margin-top:15px;"><label>معرض الصور الإضافية (Gallery)</label><input type="file" id="newProdGallery" multiple accept="image/*" class="file-input-styled" onchange="window.previewGalleryFiles(this)"><div id="previewGallery" class="gallery-preview-grid"></div></div>
         </div>
@@ -376,7 +422,10 @@ window.injectAdminDashboard = () => {
         <button type="button" class="cancel-btn" id="cancelEditBtn" style="width:100%; margin-top:5px; display:none;" onclick="window.cancelEdit()">إلغاء التعديل والتراجع</button>
       </div>
       <div class="admin-section" style="margin-top:25px;">
-        <h4>📦 المنتجات الحالية</h4>
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+          <h4 style="margin:0;">📦 المنتجات الحالية</h4>
+          <small id="adminProductStatsSummary" style="color:var(--text-muted); font-weight:600;"></small>
+        </div>
         <div id="adminProductFilterBar" style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
           <button type="button" class="tab-btn active" data-prod-filter="all" onclick="window.setAdminProductFilter('all', this)">الكل</button>
           <button type="button" class="tab-btn" data-prod-filter="no_image" onclick="window.setAdminProductFilter('no_image', this)">🖼️ بدون صورة</button>
@@ -422,7 +471,10 @@ window.injectAdminDashboard = () => {
 window.loadAdminData = async () => {
   const s = window.storeState;
   const setVal = (id, val) => { const el = document.getElementById(id); if (el) el.value = val ?? ''; };
+  const annCheck = document.getElementById('admAnnouncementEnabled');
+  if (annCheck) annCheck.checked = s.announcementEnabled !== false;
   setVal('admBannerAr', s.bannerAr);
+  setVal('admBannerEn', s.bannerEn);
   setVal('admBannerExpiry', s.bannerExpiry);
   setVal('admWhatsapp', s.whatsapp);
   if (s.heroConfig) {
@@ -477,6 +529,7 @@ window.loadAdminData = async () => {
     }
   } catch (e) {}
 
+  window.populateBundleProductSelect?.('', '', window.editingProductId || null);
   window.renderAdminProducts();
   window.renderAdminOrders();
   window.renderAdminSlides();
@@ -487,14 +540,24 @@ window.loadAdminData = async () => {
 window.saveBannerSettings = async () => {
   if (!window.checkIsAdmin()) return window.showToast('غير مصرح!', 'error');
   try {
+    const announcementEnabled = document.getElementById('admAnnouncementEnabled')?.checked !== false;
     const bannerAr = document.getElementById('admBannerAr')?.value || '';
+    const bannerEn = document.getElementById('admBannerEn')?.value || '';
     const bannerExpiry = document.getElementById('admBannerExpiry')?.value || '';
-    await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'config', 'main'), { bannerAr, bannerExpiry }, { merge: true });
+    await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'config', 'main'), {
+      announcementEnabled,
+      bannerAr,
+      bannerEn,
+      bannerExpiry
+    }, { merge: true });
+    window.storeState.announcementEnabled = announcementEnabled;
     window.storeState.bannerAr = bannerAr;
+    window.storeState.bannerEn = bannerEn;
     window.storeState.bannerExpiry = bannerExpiry;
-    window.showToast('✅ تم حفظ إعدادات العروض بنجاح!', 'success');
+    if (window.renderAnnouncementBar) window.renderAnnouncementBar();
+    window.showToast('✅ تم حفظ إعدادات الإعلان بنجاح!', 'success');
   } catch (e) {
-    window.showToast('فشل حفظ إعدادات العروض', 'error');
+    window.showToast('فشل حفظ إعدادات الإعلان', 'error');
   }
 };
 
@@ -889,6 +952,127 @@ window.renderGalleryPreview = (urls, newFiles = null) => {
   });
 };
 
+window.populateBundleProductSelect = (selectedId = '', selectedVarId = '', excludeProdId = null) => {
+  const sel = document.getElementById('newProdBundleId');
+  if (!sel) return;
+  const products = window.storeState?.products || [];
+  sel.innerHTML = '<option value="">-- بدون باندل --</option>';
+  products
+    .filter(p => p.id !== excludeProdId)
+    .forEach(p => {
+      const opt = document.createElement('option');
+      opt.value = p.id;
+      const baseP = (p.variants && p.variants.length > 0) ? Math.min(...p.variants.map(v => v.price)) : Number(p.price || 0);
+      opt.textContent = `${p.titleAr || p.title} (${baseP} EGP)`;
+      sel.appendChild(opt);
+    });
+  sel.value = selectedId || '';
+  window.onBundleProductChange(selectedVarId || '');
+};
+
+window.onBundleProductChange = (presetVarId = '') => {
+  const prodSel = document.getElementById('newProdBundleId');
+  const varSel = document.getElementById('newProdBundleTargetVariant');
+  if (!varSel) return;
+  const targetId = prodSel?.value || '';
+  const targetProd = (window.storeState?.products || []).find(p => p.id === targetId);
+  varSel.innerHTML = '<option value="">-- أول باقة متاحة --</option>';
+  if (targetProd && Array.isArray(targetProd.variants) && targetProd.variants.length > 0) {
+    targetProd.variants.forEach(v => {
+      const val = v.id || v.nameEn || '';
+      const opt = document.createElement('option');
+      opt.value = val;
+      opt.textContent = `${v.nameAr || v.nameEn} (${v.price} EGP)`;
+      varSel.appendChild(opt);
+    });
+    varSel.disabled = false;
+  } else {
+    varSel.disabled = true;
+  }
+  varSel.value = typeof presetVarId === 'string' ? presetVarId : '';
+  window.updateBundleAdminPreview();
+};
+
+window.updateBundleAdminPreview = () => {
+  const box = document.getElementById('bundleAdminPreviewBox');
+  if (!box) return;
+  const targetId = document.getElementById('newProdBundleId')?.value || '';
+  const targetVarId = document.getElementById('newProdBundleTargetVariant')?.value || '';
+  const disc = Number(document.getElementById('newProdBundleDiscount')?.value) || 0;
+  if (!targetId) {
+    box.textContent = 'اختر المنتج ونسبة الخصم للمعاينة.';
+    return;
+  }
+  const targetProd = (window.storeState?.products || []).find(p => p.id === targetId);
+  if (!targetProd) {
+    box.textContent = 'المنتج المختار غير موجود.';
+    return;
+  }
+  const varPrices = Array.from(document.querySelectorAll('#variantsList .var-price'))
+    .map(i => Number(i.value))
+    .filter(n => n > 0);
+  const currentPrice = varPrices.length > 0
+    ? Math.min(...varPrices)
+    : (Number(document.getElementById('newProdPrice')?.value) || 0);
+
+  let targetPrice = Number(targetProd.price || 0);
+  let targetVarLabel = '';
+  if (Array.isArray(targetProd.variants) && targetProd.variants.length > 0) {
+    const chosenVar = targetVarId
+      ? targetProd.variants.find(v => (v.id || v.nameEn) === targetVarId)
+      : (targetProd.variants.find(v => v.stockQuantity === null || v.stockQuantity === undefined || v.stockQuantity > 0) || targetProd.variants[0]);
+    if (chosenVar) {
+      targetPrice = Number(chosenVar.price || 0);
+      targetVarLabel = ` (${chosenVar.nameAr || chosenVar.nameEn})`;
+    }
+  }
+  const origTotal = currentPrice + targetPrice;
+  const finalTotal = Math.max(0, origTotal - (origTotal * (disc / 100)));
+  const savings = Math.max(0, origTotal - finalTotal);
+  box.innerHTML = `<span dir="ltr" style="display:inline-block; font-weight:700; color:var(--success);">${finalTotal.toFixed(0)} EGP</span> <s dir="ltr" style="color:var(--text-muted); margin-inline-start:6px;">${origTotal.toFixed(0)} EGP</s> <span style="display:block; margin-top:2px; font-size:11.5px; color:var(--text-muted);">مع: ${escapeHtml(targetProd.titleAr || targetProd.title)}${escapeHtml(targetVarLabel)} (توفير ${savings.toFixed(0)} EGP)</span>`;
+};
+
+window.syncStockFromVault = () => {
+  const vaultTxt = document.getElementById('newProdVault')?.value || '';
+  const stockInput = document.getElementById('newProdStock');
+  if (stockInput) stockInput.value = countVaultLines(vaultTxt);
+  let syncedVariants = 0;
+  document.querySelectorAll('#variantsList .variant-row').forEach(row => {
+    const vVault = row.querySelector('.var-vault')?.value || '';
+    const vStock = row.querySelector('.var-stock');
+    if (vStock && vVault.trim()) {
+      vStock.value = countVaultLines(vVault);
+      syncedVariants++;
+    }
+  });
+  window.showToast(
+    syncedVariants > 0
+      ? `تمت مطابقة المخزون العام و ${syncedVariants} باقة من الخزنة ✅`
+      : 'تمت مطابقة المخزون العام مع عدد الأكواد ✅',
+    'success'
+  );
+};
+
+window.clearProductImageField = (kind) => {
+  const isCover = kind === 'cover';
+  const fileEl = document.getElementById(isCover ? 'newProdImgFileInput' : 'newProdBannerFileInput');
+  const urlEl = document.getElementById(isCover ? 'newProdImgUrlInput' : 'newProdBannerUrlInput');
+  const boxEl = document.getElementById(isCover ? 'previewCover' : 'previewBanner');
+  if (fileEl) fileEl.value = '';
+  if (urlEl) urlEl.value = '';
+  if (boxEl) boxEl.innerHTML = isCover ? '<span>معاينة الغلاف</span>' : '<span>معاينة البانر</span>';
+};
+
+window.syncImageUrlPreview = (inputId, previewBoxId) => {
+  const url = safeUrlLocal(document.getElementById(inputId)?.value.trim() || '');
+  const box = document.getElementById(previewBoxId);
+  if (!box) return;
+  const fallbackLabel = previewBoxId === 'previewBanner' ? 'معاينة البانر' : 'معاينة الغلاف';
+  box.innerHTML = url
+    ? `<img src="${url}" style="max-width:100%; max-height:100%; object-fit:contain;">`
+    : `<span>${fallbackLabel}</span>`;
+};
+
 window.saveProduct = async () => {
   if (!window.checkIsAdmin()) return window.showToast('غير مصرح!', 'error');
   const isActive = document.getElementById('newProdActive').checked;
@@ -909,8 +1093,10 @@ window.saveProduct = async () => {
   const externalLink = document.getElementById('newProdExternalLink').value.trim();
   const generalVaultCodes = document.getElementById('newProdVault').value || '';
 
-  const bundleProductId = document.getElementById('newProdBundleId').value.trim();
-  const bundleDiscount = Number(document.getElementById('newProdBundleDiscount').value) || 0;
+  const bundleProductId = document.getElementById('newProdBundleId')?.value.trim() || '';
+  const rawBundleVarId = document.getElementById('newProdBundleTargetVariant')?.value.trim() || '';
+  const bundleTargetVariantId = bundleProductId ? rawBundleVarId : '';
+  const bundleDiscount = bundleProductId ? (Number(document.getElementById('newProdBundleDiscount')?.value) || 0) : 0;
 
   const qiAccount = document.getElementById('qiAccountCustom').value;
   const qiWarranty = document.getElementById('qiWarrantyCustom').value;
@@ -975,8 +1161,10 @@ window.saveProduct = async () => {
 
     const targetProductId = window.editingProductId || Date.now().toString();
     const oldP = window.editingProductId ? window.storeState.products.find(p => p.id === window.editingProductId) : null;
-    let imgUrl = oldP?.imgUrl || '';
-    let bannerUrl = oldP?.bannerUrl || '';
+    const coverUrlEl = document.getElementById('newProdImgUrlInput');
+    const bannerUrlEl = document.getElementById('newProdBannerUrlInput');
+    let imgUrl = coverUrlEl ? (coverUrlEl.value.trim() ? safeUrlLocal(coverUrlEl.value.trim()) : '') : (oldP?.imgUrl || '');
+    let bannerUrl = bannerUrlEl ? (bannerUrlEl.value.trim() ? safeUrlLocal(bannerUrlEl.value.trim()) : '') : (oldP?.bannerUrl || '');
     const gallery = Array.isArray(window.tempGalleryUrls) ? [...window.tempGalleryUrls] : [];
 
     const coverInput = document.getElementById('newProdImgFileInput');
@@ -1005,7 +1193,7 @@ window.saveProduct = async () => {
     const prodData = {
       isActive, isFeatured, requireData, titleAr, titleEn, category, platform, tags,
       price, oldPrice, inStock: computedInStock, stockQuantity, deliveryTime, externalLink,
-      bundleProductId, bundleDiscount, quickInfo, trailerUrl, imgUrl, bannerUrl, gallery,
+      bundleProductId, bundleTargetVariantId, bundleDiscount, quickInfo, trailerUrl, imgUrl, bannerUrl, gallery,
       descAr, descEn, reqAr, reqEn, faqText, badgeAr, badgeEn, crossSellIds, variants
     };
 
@@ -1065,7 +1253,7 @@ window.editProduct = async (id) => {
   setVal('newProdStock', p.stockQuantity !== undefined && p.stockQuantity !== null ? p.stockQuantity : '');
   setVal('newProdExternalLink', p.externalLink);
   setVal('newProdTrailer', p.trailerUrl);
-  setVal('newProdBundleId', p.bundleProductId);
+  window.populateBundleProductSelect(p.bundleProductId || '', p.bundleTargetVariantId || '', id);
   setVal('newProdBundleDiscount', p.bundleDiscount);
   setVal('newProdDescAr', p.descAr);
   setVal('newProdDescEn', p.descEn);
@@ -1127,6 +1315,15 @@ window.editProduct = async (id) => {
     list.replaceChildren();
     clonedVariants.forEach(v => window.addVariantInput(v));
   }
+  const coverFile = document.getElementById('newProdImgFileInput');
+  if (coverFile) coverFile.value = '';
+  const bannerFile = document.getElementById('newProdBannerFileInput');
+  if (bannerFile) bannerFile.value = '';
+  const galFile = document.getElementById('newProdGallery');
+  if (galFile) galFile.value = '';
+  setVal('newProdImgUrlInput', p.imgUrl || '');
+  setVal('newProdBannerUrlInput', p.bannerUrl || '');
+
   const coverBox = document.getElementById('previewCover');
   if (coverBox) coverBox.innerHTML = p.imgUrl ? `<img src="${safeUrlLocal(p.imgUrl)}" style="max-width:100%; max-height:100%; object-fit:contain;">` : '<span>معاينة الغلاف</span>';
   const bannerBox = document.getElementById('previewBanner');
@@ -1135,9 +1332,32 @@ window.editProduct = async (id) => {
   window.renderGalleryPreview(window.tempGalleryUrls);
 
   window.editingProductId = id;
+  window.updateBundleAdminPreview();
   document.getElementById('saveProductBtn').innerHTML = '💾 حفظ التعديلات';
   document.getElementById('cancelEditBtn').style.display = 'block';
   document.getElementById('productFormSection').scrollIntoView({ behavior: 'smooth' });
+};
+
+window.duplicateProduct = async (id) => {
+  await window.editProduct(id);
+  window.editingProductId = null;
+  const titleArEl = document.getElementById('newProdTitleAr');
+  if (titleArEl && titleArEl.value) titleArEl.value = `${titleArEl.value} (نسخة)`;
+  const titleEnEl = document.getElementById('newProdTitleEn');
+  if (titleEnEl && titleEnEl.value) titleEnEl.value = `${titleEnEl.value} (Copy)`;
+  const vaultEl = document.getElementById('newProdVault');
+  if (vaultEl) vaultEl.value = '';
+  document.querySelectorAll('#variantsList .variant-row .var-vault').forEach(el => { el.value = ''; });
+  window.populateBundleProductSelect(
+    document.getElementById('newProdBundleId')?.value || '',
+    document.getElementById('newProdBundleTargetVariant')?.value || '',
+    null
+  );
+  const saveBtn = document.getElementById('saveProductBtn');
+  if (saveBtn) saveBtn.innerHTML = '➕ حفظ المنتج ونشره';
+  const cancelBtn = document.getElementById('cancelEditBtn');
+  if (cancelBtn) cancelBtn.style.display = 'none';
+  window.showToast('تم نسخ بيانات المنتج كمنتج جديد 📋 عدّل الاسم ثم اضغط حفظ.', 'info');
 };
 
 window.cancelEdit = () => {
@@ -1158,6 +1378,7 @@ window.cancelEdit = () => {
   document.getElementById('previewCover').innerHTML = '<span>معاينة الغلاف</span>';
   document.getElementById('previewBanner').innerHTML = '<span>معاينة البانر</span>';
   document.getElementById('previewGallery').innerHTML = '';
+  window.populateBundleProductSelect('', '', null);
 };
 
 window.toggleProductActiveQuick = async (id, currentActive) => {
@@ -1187,6 +1408,18 @@ window.renderAdminProducts = () => {
   const filterKey = window.adminProductFilter || 'all';
   const products = window.storeState.products || [];
 
+  const summaryEl = document.getElementById('adminProductStatsSummary');
+  if (summaryEl) {
+    const activeCount = products.filter(p => p.isActive !== false).length;
+    const hiddenCount = products.length - activeCount;
+    const noImgCount = products.filter(p => !safeUrlLocal(p.imgUrl)).length;
+    summaryEl.textContent = `الإجمالي: ${products.length} | مفعل: ${activeCount} | مخفي: ${hiddenCount} | بدون صورة: ${noImgCount}`;
+  }
+
+  const curBundleId = document.getElementById('newProdBundleId')?.value || '';
+  const curBundleVarId = document.getElementById('newProdBundleTargetVariant')?.value || '';
+  window.populateBundleProductSelect?.(curBundleId, curBundleVarId, window.editingProductId || null);
+
   const isLowStockProd = (p) => {
     if (p.variants && p.variants.length > 0) {
       return p.variants.some(v => v.stockQuantity !== null && v.stockQuantity !== undefined && v.stockQuantity <= 3);
@@ -1214,8 +1447,9 @@ window.renderAdminProducts = () => {
     const active = p.isActive !== false;
     const statusText = !active ? '<span style="color:var(--text-muted);">[مخفي]</span>' : '<span style="color:var(--success);">[مفعل]</span>';
     const featuredText = p.isFeatured ? '<span style="color:var(--accent-neon);">⭐ تثبيت</span>' : '';
-    const hasImg = Boolean(safeUrlLocal(p.imgUrl));
-    const noImgBadge = !hasImg ? '<span style="color:var(--warning); font-size:11px; margin-inline-start:6px;">[بدون صورة 🖼️]</span>' : '';
+    const safeImg = safeUrlLocal(p.imgUrl);
+    const noImgBadge = !safeImg ? '<span style="color:var(--warning); font-size:11px; margin-inline-start:6px;">[بدون صورة 🖼️]</span>' : '';
+    const thumbSrc = safeImg || 'Bn-max.jpg';
     const vaultCount = window.vaultCountsCache && Object.prototype.hasOwnProperty.call(window.vaultCountsCache, p.id)
       ? window.vaultCountsCache[p.id]
       : null;
@@ -1232,19 +1466,24 @@ window.renderAdminProducts = () => {
     const row = document.createElement('div');
     row.className = 'admin-item-row';
     row.innerHTML = `
-      <span style="flex:1; line-height:1.6;">
-        ${statusText} ${featuredText} <strong>${escapeHtml(title)}</strong>${noImgBadge}
-        <small style="color:var(--accent-neon); font-family:monospace;">(ID: ${escapeHtml(p.id)})</small>
-        <button type="button" class="copy-prod-id-btn" style="background:var(--surface-1); color:var(--accent-neon); border:1px solid var(--border-color); padding:2px 8px; border-radius:4px; font-size:11px; cursor:pointer; margin-inline-start:5px;">نسخ ID 📋</button>
-        - ${p.price} EGP <br><small><strong>المخزون:</strong> ${stockText}${vaultBadge}</small>
-      </span>
+      <div style="display:flex; align-items:center; gap:10px; flex:1; min-width:200px;">
+        <img src="${thumbSrc}" alt="${escapeHtml(title)}" loading="lazy" style="width:42px; height:42px; object-fit:cover; border-radius:8px; border:1px solid var(--border-color); flex-shrink:0; background:var(--surface-1);">
+        <span style="flex:1; line-height:1.6;">
+          ${statusText} ${featuredText} <strong>${escapeHtml(title)}</strong>${noImgBadge}
+          <small style="color:var(--accent-neon); font-family:monospace;">(ID: ${escapeHtml(p.id)})</small>
+          <button type="button" class="copy-prod-id-btn" style="background:var(--surface-1); color:var(--accent-neon); border:1px solid var(--border-color); padding:2px 8px; border-radius:4px; font-size:11px; cursor:pointer; margin-inline-start:5px;">نسخ ID 📋</button>
+          - ${p.price} EGP <br><small><strong>المخزون:</strong> ${stockText}${vaultBadge}</small>
+        </span>
+      </div>
       <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <button type="button" class="cancel-btn dup-prod-btn" style="padding:6px 10px; font-size:12px;">نسخ 📋</button>
         <button type="button" class="cancel-btn toggle-prod-btn" style="padding:6px 10px; font-size:12px;">${active ? 'إخفاء' : 'تفعيل'}</button>
         <button type="button" class="submit-btn edit-prod-btn" style="padding:6px 12px; font-size:12px;">تعديل</button>
         <button type="button" class="delete-btn delete-prod-btn">حذف</button>
       </div>`;
 
     row.querySelector('.copy-prod-id-btn').onclick = () => navigator.clipboard.writeText(p.id).then(() => window.showToast('تم نسخ الـ ID بنجاح 📋', 'success'));
+    row.querySelector('.dup-prod-btn').onclick = () => window.duplicateProduct(p.id);
     row.querySelector('.toggle-prod-btn').onclick = () => window.toggleProductActiveQuick(p.id, active);
     row.querySelector('.edit-prod-btn').onclick = () => window.editProduct(p.id);
     row.querySelector('.delete-prod-btn').onclick = () => window.deleteProduct(p.id);
@@ -1362,11 +1601,18 @@ window.saveGeneralSettings = async () => {
       const icon = row.querySelector('.cat-icon').value.trim() || '✨';
       if (id && (nameAr || name)) categories.push({ id, nameAr: nameAr || name, name, icon });
     });
-    const bannerAr = document.getElementById('admBannerAr').value;
-    const bannerExpiry = document.getElementById('admBannerExpiry').value;
-    const payload = { rates, payments, promos, whatsapp, bannerAr, bannerExpiry };
+    const announcementEnabled = document.getElementById('admAnnouncementEnabled')?.checked !== false;
+    const bannerAr = document.getElementById('admBannerAr')?.value || '';
+    const bannerEn = document.getElementById('admBannerEn')?.value || '';
+    const bannerExpiry = document.getElementById('admBannerExpiry')?.value || '';
+    const payload = { rates, payments, promos, whatsapp, announcementEnabled, bannerAr, bannerEn, bannerExpiry };
     if (categories.length > 0) payload.categories = categories;
     await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'config', 'main'), payload, { merge: true });
+    window.storeState.announcementEnabled = announcementEnabled;
+    window.storeState.bannerAr = bannerAr;
+    window.storeState.bannerEn = bannerEn;
+    window.storeState.bannerExpiry = bannerExpiry;
+    if (window.renderAnnouncementBar) window.renderAnnouncementBar();
     window.showToast('✅ تم حفظ الإعدادات والأقسام بنجاح!', 'success');
   } catch (e) {
     window.showToast('خطأ في الحفظ', 'error');

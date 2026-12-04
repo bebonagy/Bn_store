@@ -6,14 +6,17 @@
 <title id="metaTitle">BN MAX | Digital Marketplace - متجر الألعاب والاشتراكات والخدمات الرقمية</title>
 <meta name="google-site-verification" content="WmlDYszanSc8iphSlp7VxYWOUCW8HkXZ11AjHGAL4Wo" />
 <link rel="icon" href="Bn-max.jpg">
+<link rel="manifest" href="manifest.json">
 
-<!-- ⚡ منع ومضة تغيير اللغة والاتجاه قبل رسم الصفحة -->
+<!-- ⚡ منع ومضة تغيير اللغة والاتجاه والمظهر قبل رسم الصفحة -->
 <script>
   (function () {
     try {
       var savedLang = localStorage.getItem('bn_lang') || 'ar';
       document.documentElement.lang = savedLang;
       document.documentElement.dir = savedLang === 'ar' ? 'rtl' : 'ltr';
+      var savedTheme = localStorage.getItem('bn_theme') || 'dark';
+      document.documentElement.setAttribute('data-theme', savedTheme);
     } catch (e) {}
   })();
 </script>
@@ -95,7 +98,6 @@
 <script id="dynamicProductSchema" type="application/ld+json"></script>
 <link rel="stylesheet" href="style.css">
 
-<script defer src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
 <script defer type="text/javascript" src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
 
 <style id="antiClickjack">body{display:none !important;}</style>
@@ -111,6 +113,19 @@
 <body>
 <div id="toastContainer" aria-live="polite"></div>
 <div id="mobileMenuBackdrop" class="mobile-menu-backdrop"></div>
+
+<div id="topAnnouncementBar" class="top-announcement-bar" style="display:none;" role="region" aria-label="إعلان المتجر">
+  <div class="container-wide top-announcement-inner">
+    <div class="top-announcement-msg">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+      <span id="topAnnouncementText"></span>
+    </div>
+    <div class="top-announcement-right">
+      <span id="topAnnouncementTimer" class="top-announcement-timer tabular-nums" style="display:none;"></span>
+      <button type="button" id="closeAnnouncementBtn" class="top-announcement-close" aria-label="إغلاق الإعلان">✕</button>
+    </div>
+  </div>
+</div>
 
 <header class="main-header">
   <div class="desktop-header-wrapper" id="desktopHeaderWrapper">
@@ -128,9 +143,14 @@
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
         </span>
         <input type="search" id="searchInput" class="search-input" placeholder="ابحث عن ألعاب، مفاتيح، برامج..." autocomplete="off">
+        <div id="liveSearchDropdown" class="live-search-dropdown" style="display:none;" role="listbox"></div>
       </div>
 
       <div class="header-actions">
+        <button type="button" class="action-icon icon-btn theme-toggle-btn" id="themeToggleBtn" title="تبديل المظهر" aria-label="تبديل المظهر">
+          <svg class="theme-icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
+          <svg class="theme-icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none;"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+        </button>
         <button type="button" class="share-store-btn icon-btn" id="shareBtn" title="مشاركة المتجر" aria-label="مشاركة المتجر">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
         </button>
@@ -182,6 +202,10 @@
     </a>
 
     <div class="mobile-header-actions">
+      <button type="button" class="action-icon icon-btn theme-toggle-btn" id="mobileThemeToggleBtn" aria-label="تبديل المظهر">
+        <svg class="theme-icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
+        <svg class="theme-icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none;"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+      </button>
       <button type="button" class="action-icon mobile-search-trigger" id="mobileSearchTrigger" aria-label="بحث">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
       </button>
@@ -209,15 +233,17 @@
             </button>
           </div>
           <div class="hero-stats-row">
-            <div class="hero-stat-item"><span class="stat-icon">⚡</span> <span data-i18n="hero_stat_1">تسليم فوري</span></div>
-            <div class="hero-stat-item"><span class="stat-icon">🛡️</span> <span data-i18n="hero_stat_2">100% أمان</span></div>
-            <div class="hero-stat-item"><span class="stat-icon">🎧</span> <span data-i18n="hero_stat_3">دعم 24/7</span></div>
+            <div class="hero-stat-item"><span class="stat-icon" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg></span> <span data-i18n="hero_stat_1">تسليم فوري</span></div>
+            <div class="hero-stat-item"><span class="stat-icon" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></span> <span data-i18n="hero_stat_2">100% أمان</span></div>
+            <div class="hero-stat-item"><span class="stat-icon" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg></span> <span data-i18n="hero_stat_3">دعم 24/7</span></div>
           </div>
         </div>
       </section>
 
       <section class="hero-banner promo-slider-container" id="promoSlider" style="display:none;">
+        <button type="button" id="sliderPrevBtn" class="slider-nav-btn prev" aria-label="السابق">❮</button>
         <div id="sliderTrack" class="slider-track"></div>
+        <button type="button" id="sliderNextBtn" class="slider-nav-btn next" aria-label="التالي">❯</button>
         <div class="slider-dots" id="sliderDots"></div>
       </section>
     </div>
@@ -229,10 +255,10 @@
       <div class="countdown-timer" id="countdownTimer">⏳ 00:00:00</div>
     </div>
 
-    <div class="section-header section-header-top">
+    <div class="section-header section-header-top" id="catalogHeaderBar">
       <div class="section-title-group">
-        <h2 class="section-title"><span data-i18n="best_sellers">🔥 المنتجات المميزة</span></h2>
-        <span class="section-subtitle" data-i18n="best_sellers_sub">منتجاتنا الأكثر مبيعاً</span>
+        <h2 class="section-title" id="catalogSectionTitle"><span data-i18n="best_sellers">المنتجات المميزة</span></h2>
+        <span class="section-subtitle" id="catalogSectionSubtitle" data-i18n="best_sellers_sub">منتجاتنا الأكثر مبيعاً</span>
       </div>
       <select id="sortSelect" class="search-input sort-dropdown" aria-label="ترتيب المنتجات">
         <option value="default" data-i18n="sort_default">الترتيب الافتراضي</option>
@@ -245,25 +271,55 @@
       <div id="platformFiltersList" class="platform-filters-list"></div>
     </div>
 
+    <div id="storefrontRowsContainer" class="storefront-rows-container" style="display:none;"></div>
     <div class="product-grid" id="productGrid"></div>
     <div class="pagination-container" id="paginationControls"></div>
 
-    <section class="promo-banners-grid">
-      <div class="promo-banner-card promo-banner-1">
-        <h3 class="promo-title-1" data-i18n="promo_1_sub">عرض لفترة محدودة</h3>
+    <section class="promo-banners-grid promo-banners-bento">
+      <div class="promo-banner-card promo-banner-1 promo-bento-main">
+        <span class="promo-kicker" data-i18n="promo_1_sub">عرض لفترة محدودة</span>
         <h2 class="promo-highlight-1" data-i18n="promo_1_title">خصم يصل إلى 50%</h2>
         <p class="promo-desc" data-i18n="promo_1_desc">على ألعاب ومفاتيح مختارة</p>
         <button type="button" class="buy-btn promo-action-btn" onclick="document.getElementById('categoriesBar').scrollIntoView({behavior: 'smooth', block: 'start'})"><span data-i18n="btn_shop_now">تسوق الآن</span> <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="rtl-flip"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></button>
       </div>
-      <div class="promo-banner-card promo-banner-2">
-        <h3 class="promo-title-2" data-i18n="promo_2_title">احصل على أفضل العروض</h3>
-        <p class="promo-desc" data-i18n="promo_2_desc">عروض حصرية لأعضائنا</p>
-        <button type="button" class="buy-btn buy-now-accent promo-action-btn" onclick="document.getElementById('loginBtnNav').click()"><span data-i18n="btn_join_now">انضم الآن</span> <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="rtl-flip"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></button>
+      <div class="promo-bento-side">
+        <div class="promo-banner-card promo-banner-2">
+          <h3 class="promo-title-2" data-i18n="promo_2_title">احصل على أفضل العروض</h3>
+          <p class="promo-desc" data-i18n="promo_2_desc">عروض حصرية لأعضائنا</p>
+          <button type="button" class="buy-btn buy-now-accent promo-action-btn" onclick="document.getElementById('loginBtnNav').click()"><span data-i18n="btn_join_now">انضم الآن</span> <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="rtl-flip"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></button>
+        </div>
+        <div class="promo-banner-card promo-banner-3">
+          <h3 class="promo-title-2" data-i18n="promo_3_title">طلبات الجملة؟</h3>
+          <p class="promo-desc" data-i18n="promo_3_desc">للشركات والموزعين</p>
+          <button type="button" class="buy-btn promo-action-btn promo-outline-white" onclick="document.getElementById('whatsappBtn').click()"><span data-i18n="btn_contact">تواصل معنا</span> <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="rtl-flip"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></button>
+        </div>
       </div>
-      <div class="promo-banner-card promo-banner-3">
-        <h3 class="promo-title-2" data-i18n="promo_3_title">طلبات الجملة؟</h3>
-        <p class="promo-desc" data-i18n="promo_3_desc">للشركات والموزعين</p>
-        <button type="button" class="buy-btn promo-action-btn promo-outline-white" onclick="document.getElementById('whatsappBtn').click()"><span data-i18n="btn_contact">تواصل معنا</span> <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="rtl-flip"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></button>
+    </section>
+
+    <section class="how-it-works-section" id="howItWorksSection">
+      <div class="how-header">
+        <h2 class="section-title" data-i18n="how_title">كيف تشتري من BN MAX في 3 خطوات؟</h2>
+        <p class="section-subtitle" data-i18n="how_sub">تجربة شراء سريعة وآمنة بضمان كامل</p>
+      </div>
+      <div class="how-steps-grid">
+        <div class="how-step-card">
+          <div class="how-step-num">01</div>
+          <div class="how-step-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/></svg></div>
+          <h3 data-i18n="how_1_title">اختر المنتج والباقة</h3>
+          <p data-i18n="how_1_desc">تصفح الألعاب والاشتراكات واختر الباقة المناسبة لك.</p>
+        </div>
+        <div class="how-step-card">
+          <div class="how-step-num">02</div>
+          <div class="how-step-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="5" rx="2"/><line x1="2" x2="22" y1="10" y2="10"/></svg></div>
+          <h3 data-i18n="how_2_title">حوّل بأمان</h3>
+          <p data-i18n="how_2_desc">ادفع عبر إنستاباي أو فودافون كاش أو أورنج أو USDT وأرفق الإيصال.</p>
+        </div>
+        <div class="how-step-card">
+          <div class="how-step-num">03</div>
+          <div class="how-step-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg></div>
+          <h3 data-i18n="how_3_title">استلم تفعيلك فوراً</h3>
+          <p data-i18n="how_3_desc">بعد المراجعة السريعة يظهر كودك أو بيانات التفعيل داخل حسابك فوراً.</p>
+        </div>
       </div>
     </section>
   </div>
@@ -404,6 +460,14 @@
         <div id="productReviewsList"></div>
       </div>
     </div>
+
+    <div id="stickyMobileBuyBar" class="sticky-mobile-buy-bar">
+      <div class="sticky-bar-info">
+        <div id="stickyBarTitle" class="sticky-bar-title"></div>
+        <div id="stickyBarPrice" class="sticky-bar-price"></div>
+      </div>
+      <button type="button" id="stickyBarBuyBtn" class="buy-btn buy-now-accent sticky-bar-btn" data-i18n="btn_buy_now">شراء سريع</button>
+    </div>
   </div>
 
   <div id="adminView" class="view-section admin-view-wrapper" style="display:none;">
@@ -426,45 +490,76 @@
 </main>
 
 <footer class="main-footer footer-container">
-  <div class="footer-links footer-links-row">
-    <a href="?cat=games" class="footer-link" data-cat-link="games" data-i18n="nav_games">ألعاب</a>
-    <a href="?cat=keys" class="footer-link" data-cat-link="keys" data-i18n="nav_keys">مفاتيح رقمية</a>
-    <a href="?cat=software" class="footer-link" data-cat-link="software" data-i18n="nav_software">برامج</a>
-    <a href="?cat=subs" class="footer-link" data-cat-link="subs" data-i18n="nav_subs">اشتراكات</a>
-    <a href="?cat=gifts" class="footer-link" data-cat-link="gifts" data-i18n="nav_gifts">بطاقات هدايا</a>
-    <a href="?cat=deals" class="footer-link" data-cat-link="deals" data-i18n="nav_deals">عروض</a>
+  <div class="container-wide footer-grid-4">
+    <div class="footer-col footer-brand-col">
+      <div class="logo footer-logo">
+        <span class="logo-wordmark">BN <span class="max-glow">MAX</span></span>
+        <span class="logo-sub">DIGITAL MARKETPLACE</span>
+      </div>
+      <p class="footer-brand-desc" data-i18n="footer_brand_desc">وجهتك الموثوقة لشحن الألعاب، المفاتيح الأصلية، البرامج، والاشتراكات الرقمية بتسليم سريع وضمان كامل.</p>
+    </div>
+
+    <div class="footer-col">
+      <h4 class="footer-col-title" data-i18n="footer_cats_title">أقسام المتجر</h4>
+      <div class="footer-links-col">
+        <a href="?cat=games" class="footer-link" data-cat-link="games" data-i18n="nav_games">ألعاب</a>
+        <a href="?cat=keys" class="footer-link" data-cat-link="keys" data-i18n="nav_keys">مفاتيح رقمية</a>
+        <a href="?cat=software" class="footer-link" data-cat-link="software" data-i18n="nav_software">برامج</a>
+        <a href="?cat=subs" class="footer-link" data-cat-link="subs" data-i18n="nav_subs">اشتراكات</a>
+        <a href="?cat=gifts" class="footer-link" data-cat-link="gifts" data-i18n="nav_gifts">بطاقات هدايا</a>
+        <a href="?cat=deals" class="footer-link" data-cat-link="deals" data-i18n="nav_deals">عروض</a>
+      </div>
+    </div>
+
+    <div class="footer-col">
+      <h4 class="footer-col-title" data-i18n="footer_support_title">الدعم والسياسات</h4>
+      <div class="footer-links-col">
+        <a href="#about" class="footer-link" data-policy="about" data-i18n="ft_about">من نحن</a>
+        <a href="#" id="footerContactBtn" class="footer-link" data-i18n="ft_contact">اتصل بنا</a>
+        <a href="#terms" class="footer-link" data-policy="terms" data-i18n="ft_terms">الشروط والأحكام</a>
+        <a href="#privacy" class="footer-link" data-policy="privacy" data-i18n="ft_privacy">سياسة الخصوصية</a>
+      </div>
+    </div>
+
+    <div class="footer-col">
+      <h4 class="footer-col-title" data-i18n="footer_payments_title">طرق الدفع المعتمدة</h4>
+      <div class="footer-payment-badges">
+        <span class="payment-pill">InstaPay</span>
+        <span class="payment-pill">Vodafone Cash</span>
+        <span class="payment-pill">Orange Cash</span>
+        <span class="payment-pill">USDT (TRC20/BEP20)</span>
+      </div>
+      <div class="footer-trust-note">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+        <span data-i18n="footer_secure_note">مدفوعات مراجعة وضمان حقيقي 100%</span>
+      </div>
+    </div>
   </div>
-  <div class="footer-links footer-links-row">
-    <a href="#about" class="footer-link" data-policy="about" data-i18n="ft_about">من نحن</a>
-    <a href="#" id="footerContactBtn" class="footer-link" data-i18n="ft_contact">اتصل بنا</a>
-    <a href="#terms" class="footer-link" data-policy="terms" data-i18n="ft_terms">الشروط والأحكام</a>
-    <a href="#privacy" class="footer-link" data-policy="privacy" data-i18n="ft_privacy">سياسة الخصوصية</a>
-  </div>
-  <div class="copyright">
+  <div class="container-wide footer-bottom-bar">
     <span data-i18n="ft_copy">© 2026 BN MAX. جميع الحقوق محفوظة.</span>
-    <span class="footer-slogan" data-i18n="ft_slogan">عالمك الرقمي... مهمتنا 🚀</span>
+    <span class="footer-slogan" data-i18n="ft_slogan">عالمك الرقمي... مهمتنا</span>
   </div>
 </footer>
 
 <nav class="mobile-bottom-nav" style="display: none;" aria-label="تنقل الموبايل">
   <button type="button" class="bottom-nav-item active" data-bottom-nav="home">
-    <span class="icon">🏠</span>
+    <span class="icon"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg></span>
     <span class="text" data-i18n="nav_home">الرئيسية</span>
   </button>
   <button type="button" class="bottom-nav-item" data-bottom-nav="categories">
-    <span class="icon">🗂️</span>
+    <span class="icon"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></svg></span>
     <span class="text" data-i18n="nav_categories">الأقسام</span>
   </button>
   <button type="button" class="bottom-nav-item" data-bottom-nav="search">
-    <span class="icon">🔍</span>
+    <span class="icon"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg></span>
     <span class="text" data-i18n="nav_search">بحث</span>
   </button>
   <button type="button" class="bottom-nav-item" data-bottom-nav="wishlist">
-    <span class="icon">🤍</span>
+    <span class="icon"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg></span>
     <span class="text" data-i18n="nav_wishlist">المفضلة</span>
   </button>
   <button type="button" class="bottom-nav-item" data-bottom-nav="account">
-    <span class="icon">👤</span>
+    <span class="icon"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></span>
     <span class="text" data-i18n="nav_account">حسابي</span>
   </button>
 </nav>

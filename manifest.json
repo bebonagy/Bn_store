@@ -1,0 +1,17 @@
+{
+  "name": "BN MAX | Digital Marketplace",
+  "short_name": "BN MAX",
+  "description": "وجهتك الأولى لشحن الألعاب، المفاتيح الرقمية، برامج الكمبيوتر، والاشتراكات بأفضل الأسعار.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#07080d",
+  "theme_color": "#00e5ff",
+  "icons": [
+    {
+      "src": "Bn-max.jpg",
+      "sizes": "512x512",
+      "type": "image/jpeg",
+      "purpose": "any maskable"
+    }
+  ]
+}
