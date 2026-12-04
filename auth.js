@@ -18,6 +18,19 @@ export const checkIsAdmin = () => Boolean(auth.currentUser && auth.currentUser.u
 let tempSecurePassword = null;
 let otpResendTimer = null;
 let isCreatingEmailAccount = false;
+let otpFailedAttempts = 0;
+const MAX_OTP_ATTEMPTS = 5;
+
+const parseTempReg = () => {
+  const raw = sessionStorage.getItem('bn_temp_reg');
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw);
+  } catch (e) {
+    sessionStorage.removeItem('bn_temp_reg');
+    return null;
+  }
+};
 
 const generateSecureOTP = () => {
   const arr = new Uint32Array(1);
@@ -158,7 +171,7 @@ export const initAuth = (translations, initialLang, onUserChangeCallback) => {
     const lang = getLang();
     const isAr = lang === 'ar';
 
-    if (sessionStorage.getItem('bn_temp_reg')) {
+    if (parseTempReg()) {
       showAuthView('authViewOTP', translations[lang].create_account);
       if (!tempSecurePassword) {
         const recoveryGroup = document.getElementById('recoveryPassGroup');
@@ -213,7 +226,19 @@ export const initAuth = (translations, initialLang, onUserChangeCallback) => {
       window.showToast(isAr ? 'تم تسجيل الدخول بنجاح!' : 'Logged in successfully!', 'success');
       runPendingPostLogin();
     } catch (e) {
-      window.showToast(isAr ? 'البيانات غير صحيحة!' : 'Invalid credentials!', 'error');
+      console.error('Login error:', e?.code, e?.message);
+      const code = e?.code || '';
+      let msg = isAr ? 'البيانات غير صحيحة!' : 'Invalid credentials!';
+      if (code === 'auth/unauthorized-domain') {
+        msg = isAr ? 'هذا الدومين غير مصرح به في إعدادات Firebase Auth!' : 'Domain not authorized in Firebase Auth settings!';
+      } else if (code === 'auth/too-many-requests') {
+        msg = isAr ? 'تم حظر المحاولات مؤقتاً لكثرة الأخطاء، حاول لاحقاً.' : 'Too many failed attempts, please try again later.';
+      } else if (code === 'auth/network-request-failed') {
+        msg = isAr ? 'تعذر الاتصال بسيرفر المصادقة، تحقق من الإنترنت أو الإضافات.' : 'Network error connecting to auth server.';
+      } else if (code && code !== 'auth/invalid-credential' && code !== 'auth/wrong-password' && code !== 'auth/user-not-found' && code !== 'auth/invalid-email') {
+        msg = isAr ? `تعذر الدخول (${code})` : `Sign-in failed (${code})`;
+      }
+      window.showToast(msg, 'error');
     } finally {
       btn.textContent = origText;
       btn.disabled = false;
@@ -298,6 +323,7 @@ export const initAuth = (translations, initialLang, onUserChangeCallback) => {
       const sessionSalt = generateSessionSalt();
       const otpHash = await hashOTP(otpCode, email, sessionSalt);
       const expiresAt = Date.now() + 10 * 60 * 1000;
+      otpFailedAttempts = 0;
 
       sessionStorage.setItem('bn_temp_reg', JSON.stringify({ name, email, otpHash, sessionSalt, expiresAt }));
 
@@ -344,9 +370,8 @@ export const initAuth = (translations, initialLang, onUserChangeCallback) => {
 
   document.getElementById('resendOtpBtn')?.addEventListener('click', async () => {
     const isAr = getLang() === 'ar';
-    const storedData = sessionStorage.getItem('bn_temp_reg');
-    if (!storedData) return window.showToast(isAr ? 'انتهت الجلسة، يرجى التسجيل مجدداً.' : 'Session expired, please register again.', 'error');
-    const parsed = JSON.parse(storedData);
+    const parsed = parseTempReg();
+    if (!parsed) return window.showToast(isAr ? 'انتهت الجلسة، يرجى التسجيل مجدداً.' : 'Session expired, please register again.', 'error');
     await sendOtpForRegistration(parsed.name, parsed.email, null);
   });
 
@@ -355,10 +380,9 @@ export const initAuth = (translations, initialLang, onUserChangeCallback) => {
     const inputOTP = document.getElementById('regOTP')?.value.trim() || '';
     if (!inputOTP) return window.showToast(isAr ? 'أدخل كود التفعيل!' : 'Enter the verification code!', 'error');
 
-    const storedData = sessionStorage.getItem('bn_temp_reg');
-    if (!storedData) return window.showToast(isAr ? 'انتهت الجلسة، يرجى التسجيل مجدداً.' : 'Session expired, please register again.', 'error');
+    const tempRegistrationData = parseTempReg();
+    if (!tempRegistrationData) return window.showToast(isAr ? 'انتهت الجلسة، يرجى التسجيل مجدداً.' : 'Session expired, please register again.', 'error');
 
-    const tempRegistrationData = JSON.parse(storedData);
     if (tempRegistrationData.expiresAt && Date.now() > tempRegistrationData.expiresAt) {
       return window.showToast(isAr ? 'انتهت صلاحية الكود، اضغط إعادة إرسال الكود.' : 'Code expired, please resend.', 'error');
     }
@@ -382,11 +406,20 @@ export const initAuth = (translations, initialLang, onUserChangeCallback) => {
 
     const inputHash = await hashOTP(inputOTP, tempRegistrationData.email, tempRegistrationData.sessionSalt || '');
     if (inputHash !== tempRegistrationData.otpHash) {
+      otpFailedAttempts += 1;
       if (document.getElementById('recoveryPassGroup').style.display === 'block') {
         tempSecurePassword = null;
         document.getElementById('regPassRecovery').value = '';
       }
-      return window.showToast(isAr ? '❌ الكود غير صحيح!' : '❌ Invalid code!', 'error');
+      if (otpFailedAttempts >= MAX_OTP_ATTEMPTS) {
+        sessionStorage.removeItem('bn_temp_reg');
+        tempSecurePassword = null;
+        otpFailedAttempts = 0;
+        clearResendCooldown();
+        showAuthView('authViewRegister', translations[getLang()].create_account);
+        return window.showToast(isAr ? 'تم تجاوز الحد الأقصى للمحاولات الخاطئة، يرجى إعادة التسجيل.' : 'Too many invalid attempts. Please register again.', 'error');
+      }
+      return window.showToast(isAr ? `❌ الكود غير صحيح! (متبقي ${MAX_OTP_ATTEMPTS - otpFailedAttempts} محاولات)` : `❌ Invalid code! (${MAX_OTP_ATTEMPTS - otpFailedAttempts} attempts left)`, 'error');
     }
 
     const btn = document.getElementById('doVerifyOTPBtn');

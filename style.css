@@ -617,12 +617,13 @@ html[dir="rtl"] .rtl-flip {
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  background: radial-gradient(circle at center, #111524 0%, #07080d 100%);
 }
 
 .slider-slide img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
   display: block;
 }
 
@@ -1562,6 +1563,19 @@ html[dir="rtl"] .right-arrow {
 
 .stock-status-txt { font-weight: 700; font-size: 14px; }
 
+.detail-qty-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.detail-qty-label {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
 .action-btns-row {
   display: flex;
   gap: 10px;
@@ -2319,7 +2333,7 @@ html[dir="rtl"] input:checked + .slider:before { transform: translateX(-20px); }
   display: flex;
   align-items: center;
   gap: 8px;
-  z-index: 1500;
+  z-index: 900;
   transition: transform 0.2s;
 }
 
@@ -2448,7 +2462,7 @@ html[dir="rtl"] input:checked + .slider:before { transform: translateX(-20px); }
   .bottom-nav-item.active { color: var(--accent-neon); }
 
   body { padding-bottom: 74px; }
-  .whatsapp-float { bottom: 78px; inset-inline-end: 14px; padding: 10px 16px; font-size: 13px; }
+  .whatsapp-float { bottom: 72px; inset-inline-end: 12px; padding: 8px 13px; font-size: 12px; }
   .hero-banner-box { padding: 24px 18px; }
   .product-details-container { padding: 18px; }
   .interactive-main-box { height: 250px; }

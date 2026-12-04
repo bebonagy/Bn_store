@@ -1,8 +1,11 @@
 // admin.js
 import { db, appId } from './firebase-config.js';
+import { uploadImageToImgBB } from './media-utils.js';
 import {
+  collection,
   doc,
   getDoc,
+  getDocs,
   setDoc,
   updateDoc,
   deleteDoc,
@@ -10,8 +13,9 @@ import {
   runTransaction
 } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
-const IMGBB_API_KEY = "84cc90fc7047a2277b2080e5e79b23d2";
 window.tempGalleryUrls = [];
+window.vaultCountsCache = {};
+window.adminProductFilter = 'all';
 
 const escapeHtml = (str) => String(str ?? '')
   .replace(/&/g, '&amp;')
@@ -81,21 +85,10 @@ window.autoTranslateProductFields = async () => {
   }
 };
 
-window.uploadImageToImgBB = async (file, isReceipt = false) => {
-  if (!isReceipt && !window.checkIsAdmin()) { window.showToast('غير مصرح برفع الصور!', 'error'); return null; }
-  if (isReceipt && !window.auth?.currentUser) { window.showToast('يجب تسجيل الدخول لرفع الإيصال!', 'error'); return null; }
-  const formData = new FormData();
-  formData.append('image', file);
-  try {
-    const res = await fetch(`https://api.imgbb.com/1/upload?key=${IMGBB_API_KEY}`, { method: 'POST', body: formData });
-    const data = await res.json();
-    if (data && data.success) return data.data.url;
-    throw new Error(data.error?.message || 'فشل رفع الصورة');
-  } catch (e) {
-    console.error("ImgBB Upload Error:", e);
-    window.showToast('فشل الرفع لـ ImgBB، تحقق من الاتصال.', 'error');
-    return null;
-  }
+window.uploadImageToImgBB = uploadImageToImgBB;
+
+window.previewGalleryFiles = (inputElement) => {
+  window.renderGalleryPreview(window.tempGalleryUrls || [], inputElement?.files);
 };
 
 window.previewImage = (inputElement, previewBoxId) => {
@@ -209,8 +202,12 @@ window.exportOrdersCSV = () => {
   if (!window.checkIsAdmin()) return;
   const orders = window.storeState.orders || [];
   if (!orders.length) return window.showToast('لا توجد طلبات للتصدير.', 'error');
-  const headers = ['OrderID', 'Date', 'Status', 'Email', 'Products', 'FinalPrice', 'Currency', 'FinalPriceEGP', 'PaymentMethod', 'TransactionID', 'SenderInfo', 'CustomerData'];
-  const csvEscape = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const headers = ['OrderID', 'Date', 'Status', 'Email', 'Products', 'FinalPrice', 'Currency', 'FinalPriceEGP', 'PromoCode', 'PaymentMethod', 'TransactionID', 'SenderInfo', 'CustomerData', 'DeliveredCode'];
+  const csvEscape = (v) => {
+    let s = String(v ?? '');
+    if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+    return `"${s.replace(/"/g, '""')}"`;
+  };
   const rows = orders.map(o => [
     o.id,
     window.formatDate(o.createdAt),
@@ -220,10 +217,12 @@ window.exportOrdersCSV = () => {
     o.finalPrice,
     o.currency || 'EGP',
     o.finalPriceEGP || '',
+    o.promoCodeUsed || '',
     o.paymentMethod,
     o.transactionId,
     o.senderInfo,
-    o.customerData
+    o.customerData,
+    o.deliveredCode || ''
   ].map(csvEscape).join(','));
 
   const csvContent = '\uFEFF' + [headers.join(','), ...rows].join('\n');
@@ -252,7 +251,7 @@ window.injectAdminDashboard = () => {
         <div id="adminLowStockAlert"></div>
       </div>
       <div class="admin-section"><h4>🖼️ إدارة كافر الموقع الثابت (Hero Banner)</h4><div class="grid-2"><div class="form-group"><label>عنوان (عربي)</label><input type="text" id="heroTitleAr"></div><div class="form-group"><label>عنوان (En)</label><input type="text" id="heroTitleEn"></div></div><div class="form-group"><label>وصف (عربي)</label><textarea id="heroDescAr" rows="2"></textarea></div><div class="form-group"><label>وصف (En)</label><textarea id="heroDescEn" rows="2"></textarea></div><div class="grid-2"><div class="form-group"><label>نص الزر (عربي)</label><input type="text" id="heroBtnAr"></div><div class="form-group"><label>نص الزر (En)</label><input type="text" id="heroBtnEn"></div></div><div class="form-group"><label>صورة خلفية</label><input type="file" id="heroBgFileInput" accept="image/*" class="file-input-styled"></div><button type="button" class="submit-btn" style="width:100%;" onclick="window.saveHeroConfig()">💾 حفظ إعدادات الكافر</button></div>
-      <div class="admin-section"><h4>⚡ إعدادات العروض</h4><div class="form-group"><label>نص الإعلان</label><input type="text" id="admBannerAr"></div><div class="form-group"><label>موعد الانتهاء</label><input type="datetime-local" id="admBannerExpiry" class="file-input-styled"></div></div>
+      <div class="admin-section"><h4>⚡ إعدادات العروض</h4><div class="form-group"><label>نص الإعلان</label><input type="text" id="admBannerAr"></div><div class="form-group"><label>موعد الانتهاء</label><input type="datetime-local" id="admBannerExpiry" class="file-input-styled"></div><button type="button" class="submit-btn" style="width:100%;" onclick="window.saveBannerSettings()">💾 حفظ إعدادات العروض</button></div>
       <div class="admin-section"><h4>🖼️ إدارة السلايدر المتحرك (أقصى حد 6)</h4><div class="form-group"><label>العنوان</label><input type="text" id="slideTitleInput"></div><div class="form-group"><label>الوصف</label><input type="text" id="slideDescInput"></div><div class="form-group"><label>الرابط (اختياري)</label><input type="text" id="slideLinkInput" placeholder="?product=123"></div><div class="form-group"><label>الصورة</label><input type="file" id="slideImgFileInput" accept="image/*" class="file-input-styled"></div><button type="button" class="submit-btn" id="saveSlideBtn" style="width:100%; margin-bottom:15px;" onclick="window.addSlide()">➕ إضافة للسلايدر</button><div id="adminSlidesList"></div></div>
     </div>
 
@@ -357,7 +356,7 @@ window.injectAdminDashboard = () => {
             <div><label>صورة الغلاف (مربع)</label><input type="file" id="newProdImgFileInput" accept="image/*" class="file-input-styled" onchange="window.previewImage(this, 'previewCover')"><div id="previewCover" class="image-preview-box"><span>معاينة الغلاف</span></div></div>
             <div><label>البانر الداخلي (مستطيل)</label><input type="file" id="newProdBannerFileInput" accept="image/*" class="file-input-styled" onchange="window.previewImage(this, 'previewBanner')"><div id="previewBanner" class="image-preview-box"><span>معاينة البانر</span></div></div>
           </div>
-          <div class="form-group" style="margin-top:15px;"><label>معرض الصور الإضافية (Gallery)</label><input type="file" id="newProdGallery" multiple accept="image/*" class="file-input-styled"><div id="previewGallery" class="gallery-preview-grid"></div></div>
+          <div class="form-group" style="margin-top:15px;"><label>معرض الصور الإضافية (Gallery)</label><input type="file" id="newProdGallery" multiple accept="image/*" class="file-input-styled" onchange="window.previewGalleryFiles(this)"><div id="previewGallery" class="gallery-preview-grid"></div></div>
         </div>
 
         <div class="admin-sub-section">
@@ -378,12 +377,18 @@ window.injectAdminDashboard = () => {
       </div>
       <div class="admin-section" style="margin-top:25px;">
         <h4>📦 المنتجات الحالية</h4>
+        <div id="adminProductFilterBar" style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+          <button type="button" class="tab-btn active" data-prod-filter="all" onclick="window.setAdminProductFilter('all', this)">الكل</button>
+          <button type="button" class="tab-btn" data-prod-filter="no_image" onclick="window.setAdminProductFilter('no_image', this)">🖼️ بدون صورة</button>
+          <button type="button" class="tab-btn" data-prod-filter="hidden" onclick="window.setAdminProductFilter('hidden', this)">👁️ مخفي</button>
+          <button type="button" class="tab-btn" data-prod-filter="low_stock" onclick="window.setAdminProductFilter('low_stock', this)">⚠️ مخزون منخفض</button>
+        </div>
         <input type="search" id="adminProductSearch" class="admin-search-bar" placeholder="بحث بالاسم أو ID المنتج..." oninput="window.renderAdminProducts()">
         <div id="adminProductsList" style="max-height:420px; overflow-y:auto;"></div>
       </div>
     </div>
 
-    <div id="tab-users" class="tab-content"><div class="admin-section"><h4>👥 قائمة المستخدمين</h4><div id="adminUsersList" style="max-height:420px; overflow-y:auto;"></div></div></div>
+    <div id="tab-users" class="tab-content"><div class="admin-section"><h4>👥 قائمة المستخدمين</h4><input type="search" id="adminUserSearch" class="admin-search-bar" placeholder="بحث بالاسم أو البريد الإلكتروني..." oninput="window.renderAdminUsers()"><div id="adminUsersList" style="max-height:420px; overflow-y:auto;"></div></div></div>
 
     <div id="tab-settings" class="tab-content">
       <div class="admin-section">
@@ -455,11 +460,42 @@ window.loadAdminData = async () => {
     }
   } catch (e) {}
 
+  try {
+    if (window.checkIsAdmin()) {
+      const vaultSnap = await getDocs(collection(db, 'artifacts', appId, 'public', 'data', 'vault'));
+      const counts = {};
+      vaultSnap.forEach(d => {
+        const v = d.data() || {};
+        const countLines = (txt) => String(txt || '').split('\n').map(s => s.trim()).filter(Boolean).length;
+        let total = countLines(v.generalVaultCodes);
+        if (v.variantsVaultCodes && typeof v.variantsVaultCodes === 'object') {
+          Object.values(v.variantsVaultCodes).forEach(txt => { total += countLines(txt); });
+        }
+        counts[d.id] = total;
+      });
+      window.vaultCountsCache = counts;
+    }
+  } catch (e) {}
+
   window.renderAdminProducts();
   window.renderAdminOrders();
   window.renderAdminSlides();
   window.renderAdminStats();
   window.renderAdminUsers();
+};
+
+window.saveBannerSettings = async () => {
+  if (!window.checkIsAdmin()) return window.showToast('غير مصرح!', 'error');
+  try {
+    const bannerAr = document.getElementById('admBannerAr')?.value || '';
+    const bannerExpiry = document.getElementById('admBannerExpiry')?.value || '';
+    await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'config', 'main'), { bannerAr, bannerExpiry }, { merge: true });
+    window.storeState.bannerAr = bannerAr;
+    window.storeState.bannerExpiry = bannerExpiry;
+    window.showToast('✅ تم حفظ إعدادات العروض بنجاح!', 'success');
+  } catch (e) {
+    window.showToast('فشل حفظ إعدادات العروض', 'error');
+  }
 };
 
 window.saveHeroConfig = async () => {
@@ -468,8 +504,7 @@ window.saveHeroConfig = async () => {
     const bgInput = document.getElementById('heroBgFileInput');
     let bgUrl = window.storeState.heroConfig?.bgUrl || '';
     if (bgInput && bgInput.files[0]) {
-      const uploadedUrl = await window.uploadImageToImgBB(bgInput.files[0]);
-      if (uploadedUrl) bgUrl = uploadedUrl;
+      bgUrl = await window.uploadImageToImgBB(bgInput.files[0], { isReceipt: false, preset: 'hero' });
     }
     const heroConfig = {
       titleAr: document.getElementById('heroTitleAr').value.trim(),
@@ -485,7 +520,7 @@ window.saveHeroConfig = async () => {
     window.renderPromoSlider();
     window.showToast('✅ تم حفظ إعدادات الكافر بنجاح!', 'success');
   } catch (e) {
-    window.showToast('فشل حفظ إعدادات الكافر', 'error');
+    window.showToast(e?.message || 'فشل حفظ إعدادات الكافر', 'error');
   }
 };
 
@@ -516,9 +551,13 @@ window.autoUpdateCurrencies = async () => {
 window.renderAdminUsers = () => {
   const list = document.getElementById('adminUsersList');
   if (!list) return;
-  const users = window.storeState.users || [];
+  const searchVal = (document.getElementById('adminUserSearch')?.value || '').trim().toLowerCase();
+  const users = (window.storeState.users || []).filter(u => {
+    if (!searchVal) return true;
+    return String(u.name || '').toLowerCase().includes(searchVal) || String(u.email || '').toLowerCase().includes(searchVal);
+  });
   if (!users.length) {
-    list.innerHTML = '<p style="color:var(--text-muted); font-size:13px; text-align:center;">لا يوجد مستخدمون مسجلون حالياً.</p>';
+    list.innerHTML = '<p style="color:var(--text-muted); font-size:13px; text-align:center;">لا يوجد مستخدمون مطابقون.</p>';
     return;
   }
   list.innerHTML = users.map(u => `
@@ -619,7 +658,9 @@ window.renderAdminOrders = () => {
     const encodedCustomerData = encodeURIComponent(o.customerData || '');
     const safePaymentMethod = escapeHtml(o.paymentMethod || 'EGP');
     const discountBadge = o.discountApplied > 0 ? `<span style="color:var(--success); font-weight:bold;">[خصم ${o.discountApplied}%]</span>` : '';
-    const receiptView = o.receiptImage ? `<div style="margin-top:8px;"><a href="${safeUrlLocal(o.receiptImage)}" target="_blank" rel="noopener noreferrer" style="color:var(--accent-neon); text-decoration:underline;">📄 عرض الإيصال</a></div>` : '';
+    const receiptView = o.receiptImage
+      ? `<div style="margin-top:8px;"><a href="${safeUrlLocal(o.receiptImage)}" target="_blank" rel="noopener noreferrer" style="color:var(--accent-neon); text-decoration:underline;">📄 عرض الإيصال</a></div>`
+      : `<div style="margin-top:6px;"><small style="color:var(--warning);">📲 لم يُرفق إيصال بالموقع (تحقق من واتساب)</small></div>`;
     const deleteBtn = isArchived ? `<button type="button" class="delete-btn" style="position:absolute; bottom:10px; inset-inline-end:10px; padding:4px 8px; font-size:11px;" onclick="window.deleteAdminOrder('${o.id}')">حذف نهائي 🗑️</button>` : '';
 
     let html = `<div class="admin-item-row" style="flex-direction:column; align-items:flex-start; position:relative; padding-bottom: ${isArchived ? '42px' : '12px'}"><span style="position:absolute; top:10px; inset-inline-end:10px; font-size:11px; color:var(--text-muted);">${window.formatDate(o.createdAt)}</span><div style="width:100%; margin-bottom:8px; line-height:1.65; padding-inline-end: 110px;"><strong>الطلب:</strong> <span style="color:var(--accent-neon);">${safeProductName}</span> | <strong>الإيميل:</strong> ${safeEmail}<br><small><strong>السعر:</strong> <span style="color:var(--accent-neon);">${o.finalPrice} ${o.currency || 'EGP'}</span> ${o.finalPriceEGP ? `(≈ ${o.finalPriceEGP} EGP)` : ''} ${discountBadge}</small><br><small><strong>طريقة الدفع:</strong> ${safePaymentMethod} | <strong>محول من:</strong> ${safeSender} | <strong style="color:var(--accent-neon);">رقم العملية:</strong> ${safeTxId}<br><strong style="color:var(--accent-neon);">بيانات الاستلام:</strong> ${safeCustomerData} <button type="button" onclick="window.copyCustomerData('${encodedCustomerData}')" style="background:var(--accent-neon); color:#000; border:none; padding:2px 7px; border-radius:4px; font-size:10.5px; font-weight:bold; cursor:pointer;">نسخ</button></small><br>${receiptView}<small style="display:block; margin-top:5px;"><strong>الحالة:</strong> <span style="color:${o.status === 'completed' ? 'var(--success)' : o.status === 'cancelled' ? 'var(--danger)' : 'var(--warning)'}">${o.status}</span></small>${isArchived && o.deliveredCode ? `<small style="display:block; color:var(--success);"><strong>الكود المُسلم:</strong> ${escapeHtml(o.deliveredCode)}</small>` : ''}</div>${deleteBtn}`;
@@ -788,19 +829,22 @@ window.updateOrderStatus = async (orderId, status) => {
               targetCodesStr = vData.generalVaultCodes || "";
             }
 
-            if (targetCodesStr) {
-              const codes = targetCodesStr.split('\n').map(c => c.trim()).filter(c => c);
-              const extractedQty = Math.min(req.qty, codes.length);
-              for (let i = 0; i < extractedQty; i++) {
-                const extractedCode = codes.shift();
-                multiCodesArr.push(`${req.title}: ${extractedCode}`);
-              }
-              if (isVariant) {
-                vData.variantsVaultCodes[vIdKey] = codes.join('\n');
-                transaction.update(vaultInfo.ref, { variantsVaultCodes: vData.variantsVaultCodes });
-              } else {
-                transaction.update(vaultInfo.ref, { generalVaultCodes: codes.join('\n') });
-              }
+            if (!targetCodesStr) {
+              throw new Error(`الخزنة فارغة للمنتج (${req.title})! اكتب الكود يدوياً أو أضف أكواد للخزنة أولاً.`);
+            }
+            const codes = targetCodesStr.split('\n').map(c => c.trim()).filter(c => c);
+            if (codes.length < req.qty) {
+              throw new Error(`الأكواد في خزنة (${req.title}) غير كافية: المتوفر ${codes.length} والمطلوب ${req.qty}.`);
+            }
+            for (let i = 0; i < req.qty; i++) {
+              const extractedCode = codes.shift();
+              multiCodesArr.push(`${req.title}: ${extractedCode}`);
+            }
+            if (isVariant) {
+              vData.variantsVaultCodes[vIdKey] = codes.join('\n');
+              transaction.update(vaultInfo.ref, { variantsVaultCodes: vData.variantsVaultCodes });
+            } else {
+              transaction.update(vaultInfo.ref, { generalVaultCodes: codes.join('\n') });
             }
           }
           if (multiCodesArr.length > 0) codeToDeliver = multiCodesArr.join(' || ');
@@ -812,7 +856,7 @@ window.updateOrderStatus = async (orderId, status) => {
     }
   } catch (e) {
     console.error(e);
-    window.showToast('خطأ في التحديث', 'error');
+    window.showToast(e?.message || 'خطأ في التحديث', 'error');
   }
 };
 
@@ -821,14 +865,28 @@ window.removeGalleryImage = (idx) => {
   window.renderGalleryPreview(window.tempGalleryUrls);
 };
 
-window.renderGalleryPreview = (urls) => {
+window.renderGalleryPreview = (urls, newFiles = null) => {
   const box = document.getElementById('previewGallery');
   if (!box) return;
-  box.innerHTML = urls.map((url, i) => `
+  const savedHtml = (urls || []).map((url, i) => `
     <div class="gallery-preview-item">
       <img src="${safeUrlLocal(url)}" style="max-width:100%; max-height:100%; object-fit:contain;">
       <button type="button" class="delete-img-btn" onclick="window.removeGalleryImage(${i})">✕</button>
     </div>`).join('');
+  box.innerHTML = savedHtml;
+
+  const filesArr = newFiles ? Array.from(newFiles) : Array.from(document.getElementById('newProdGallery')?.files || []);
+  filesArr.forEach(file => {
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const wrap = document.createElement('div');
+      wrap.className = 'gallery-preview-item';
+      wrap.title = 'صورة جديدة جاهزة للرفع عند الحفظ';
+      wrap.innerHTML = `<img src="${e.target.result}" style="max-width:100%; max-height:100%; object-fit:contain;"><span style="position:absolute; bottom:2px; inset-inline-start:4px; font-size:10px; background:rgba(0,229,255,0.85); color:#000; padding:1px 4px; border-radius:4px; font-weight:700;">جديد</span>`;
+      box.appendChild(wrap);
+    };
+    reader.readAsDataURL(file);
+  });
 };
 
 window.saveProduct = async () => {
@@ -893,15 +951,20 @@ window.saveProduct = async () => {
       const vId = row.dataset.variantId || `v_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`;
       const nameAr = row.querySelector('.var-ar').value.trim();
       let nameEn = row.querySelector('.var-en').value.trim();
-      const vPrice = Number(row.querySelector('.var-price').value);
+      const vPriceRaw = row.querySelector('.var-price').value.trim();
+      const vPrice = Number(vPriceRaw);
       const vOld = Number(row.querySelector('.var-old').value) || 0;
       const vStock = row.querySelector('.var-stock').value;
       const vVault = row.querySelector('.var-vault').value;
-      if (nameAr && vPrice > 0) {
-        if (!nameEn) nameEn = await window.translateArToEn(nameAr);
-        variants.push({ id: vId, nameAr, nameEn, price: vPrice, oldPrice: vOld, stockQuantity: vStock !== '' ? Number(vStock) : null });
-        if (vVault) variantsVaultMap[vId] = vVault;
+      if (!nameAr && !vPriceRaw && !vVault.trim()) continue;
+      if (!nameAr || !(vPrice > 0)) {
+        btn.textContent = origText;
+        btn.disabled = false;
+        return window.showToast('تحقق من اسم وسعر كل باقة مضافة قبل الحفظ!', 'error');
       }
+      if (!nameEn) nameEn = await window.translateArToEn(nameAr);
+      variants.push({ id: vId, nameAr, nameEn, price: vPrice, oldPrice: vOld, stockQuantity: vStock !== '' ? Number(vStock) : null });
+      if (vVault) variantsVaultMap[vId] = vVault;
     }
     if (variants.length > 0) price = Math.min(...variants.map(v => v.price));
     if (!titleAr || price <= 0) {
@@ -912,26 +975,25 @@ window.saveProduct = async () => {
 
     const targetProductId = window.editingProductId || Date.now().toString();
     const oldP = window.editingProductId ? window.storeState.products.find(p => p.id === window.editingProductId) : null;
-    let imgUrl = oldP ? oldP.imgUrl : '';
-    let bannerUrl = oldP ? oldP.bannerUrl : '';
-    const gallery = window.tempGalleryUrls || [];
+    let imgUrl = oldP?.imgUrl || '';
+    let bannerUrl = oldP?.bannerUrl || '';
+    const gallery = Array.isArray(window.tempGalleryUrls) ? [...window.tempGalleryUrls] : [];
 
     const coverInput = document.getElementById('newProdImgFileInput');
-    if (coverInput && coverInput.files[0]) imgUrl = await window.uploadImageToImgBB(coverInput.files[0]) || imgUrl;
+    if (coverInput && coverInput.files[0]) {
+      imgUrl = await window.uploadImageToImgBB(coverInput.files[0], { isReceipt: false, preset: 'cover' });
+    }
     const bannerInput = document.getElementById('newProdBannerFileInput');
-    if (bannerInput && bannerInput.files[0]) bannerUrl = await window.uploadImageToImgBB(bannerInput.files[0]) || bannerUrl;
+    if (bannerInput && bannerInput.files[0]) {
+      bannerUrl = await window.uploadImageToImgBB(bannerInput.files[0], { isReceipt: false, preset: 'banner' });
+    }
     const galleryInput = document.getElementById('newProdGallery');
     if (galleryInput && galleryInput.files.length > 0) {
       for (let i = 0; i < galleryInput.files.length; i++) {
-        const url = await window.uploadImageToImgBB(galleryInput.files[i]);
-        if (url) gallery.push(url);
+        const url = await window.uploadImageToImgBB(galleryInput.files[i], { isReceipt: false, preset: 'gallery' });
+        gallery.push(url);
       }
     }
-
-    await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'vault', targetProductId), {
-      generalVaultCodes,
-      variantsVaultCodes: variantsVaultMap
-    });
 
     let computedInStock = true;
     if (variants.length > 0) {
@@ -949,15 +1011,25 @@ window.saveProduct = async () => {
 
     if (window.editingProductId) {
       await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'products', window.editingProductId), prodData);
-      window.showToast('✏️ تم التعديل!', 'success');
     } else {
       await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'products', targetProductId), prodData);
-      window.showToast('📦 تمت الإضافة بنجاح!', 'success');
     }
+
+    await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'vault', targetProductId), {
+      generalVaultCodes,
+      variantsVaultCodes: variantsVaultMap
+    });
+
+    const countLines = (txt) => String(txt || '').split('\n').map(s => s.trim()).filter(Boolean).length;
+    let totalCodes = countLines(generalVaultCodes);
+    Object.values(variantsVaultMap).forEach(txt => { totalCodes += countLines(txt); });
+    window.vaultCountsCache[targetProductId] = totalCodes;
+
+    window.showToast(window.editingProductId ? '✏️ تم التعديل!' : '📦 تمت الإضافة بنجاح!', 'success');
     window.cancelEdit();
   } catch (e) {
     console.error(e);
-    window.showToast('فشل العملية', 'error');
+    window.showToast(e?.message || 'فشل العملية', 'error');
   } finally {
     btn.textContent = origText;
     btn.disabled = false;
@@ -1025,12 +1097,13 @@ window.editProduct = async (id) => {
     const selectEl = document.getElementById(selectId);
     const inputEl = document.getElementById(inputId);
     if (!selectEl || !inputEl) return;
+    const arPrefix = String(val || '').split('|')[0]?.trim();
     let matched = false;
     for (const opt of selectEl.options) {
-      if (opt.value === val) {
-        selectEl.value = val;
+      if (opt.value && (opt.value === val || (arPrefix && opt.value.split('|')[0]?.trim() === arPrefix))) {
+        selectEl.value = opt.value;
         inputEl.style.display = 'none';
-        inputEl.value = val;
+        inputEl.value = opt.value;
         matched = true;
         break;
       }
@@ -1097,6 +1170,13 @@ window.toggleProductActiveQuick = async (id, currentActive) => {
   }
 };
 
+window.setAdminProductFilter = (filterKey, btnEl) => {
+  window.adminProductFilter = filterKey || 'all';
+  document.querySelectorAll('#adminProductFilterBar .tab-btn').forEach(b => b.classList.remove('active'));
+  if (btnEl) btnEl.classList.add('active');
+  window.renderAdminProducts();
+};
+
 window.renderAdminProducts = () => {
   const list = document.getElementById('adminProductsList');
   const searchInput = document.getElementById('adminProductSearch');
@@ -1104,13 +1184,25 @@ window.renderAdminProducts = () => {
   list.replaceChildren();
 
   const searchVal = searchInput ? searchInput.value.trim().toLowerCase() : '';
+  const filterKey = window.adminProductFilter || 'all';
   const products = window.storeState.products || [];
 
+  const isLowStockProd = (p) => {
+    if (p.variants && p.variants.length > 0) {
+      return p.variants.some(v => v.stockQuantity !== null && v.stockQuantity !== undefined && v.stockQuantity <= 3);
+    }
+    return p.stockQuantity !== null && p.stockQuantity !== undefined && p.stockQuantity <= 3;
+  };
+
   const filteredProds = products.filter(p => {
+    if (filterKey === 'no_image' && safeUrlLocal(p.imgUrl)) return false;
+    if (filterKey === 'hidden' && p.isActive !== false) return false;
+    if (filterKey === 'low_stock' && !isLowStockProd(p)) return false;
     if (!searchVal) return true;
-    const title = String(p.titleAr || p.title || '').toLowerCase();
+    const titleAr = String(p.titleAr || p.title || '').toLowerCase();
+    const titleEn = String(p.titleEn || '').toLowerCase();
     const id = String(p.id || '').toLowerCase();
-    return title.includes(searchVal) || id.includes(searchVal);
+    return titleAr.includes(searchVal) || titleEn.includes(searchVal) || id.includes(searchVal);
   });
 
   if (!filteredProds.length) {
@@ -1122,6 +1214,14 @@ window.renderAdminProducts = () => {
     const active = p.isActive !== false;
     const statusText = !active ? '<span style="color:var(--text-muted);">[مخفي]</span>' : '<span style="color:var(--success);">[مفعل]</span>';
     const featuredText = p.isFeatured ? '<span style="color:var(--accent-neon);">⭐ تثبيت</span>' : '';
+    const hasImg = Boolean(safeUrlLocal(p.imgUrl));
+    const noImgBadge = !hasImg ? '<span style="color:var(--warning); font-size:11px; margin-inline-start:6px;">[بدون صورة 🖼️]</span>' : '';
+    const vaultCount = window.vaultCountsCache && Object.prototype.hasOwnProperty.call(window.vaultCountsCache, p.id)
+      ? window.vaultCountsCache[p.id]
+      : null;
+    const vaultBadge = vaultCount !== null
+      ? `<span style="color:${vaultCount > 0 ? 'var(--success)' : 'var(--danger)'}; margin-inline-start:8px;">[خزنة: ${vaultCount} كود]</span>`
+      : '';
     const stockText = (p.variants && p.variants.length > 0)
       ? (p.variants.some(v => v.stockQuantity === undefined || v.stockQuantity === null || v.stockQuantity > 0) ? 'متاح (باقات)' : 'باقات نفذت')
       : (p.inStock && (p.stockQuantity === undefined || p.stockQuantity === null || p.stockQuantity > 0)
@@ -1129,20 +1229,26 @@ window.renderAdminProducts = () => {
         : 'نفذت الكمية');
     const title = p.titleAr || p.title || '';
 
-    list.insertAdjacentHTML('beforeend', `
-      <div class="admin-item-row">
-        <span style="flex:1; line-height:1.6;">
-          ${statusText} ${featuredText} <strong>${escapeHtml(title)}</strong>
-          <small style="color:var(--accent-neon); font-family:monospace;">(ID: ${escapeHtml(p.id)})</small>
-          <button type="button" onclick="navigator.clipboard.writeText('${escapeHtml(p.id)}').then(()=>window.showToast('تم نسخ الـ ID بنجاح 📋','success'))" style="background:var(--surface-1); color:var(--accent-neon); border:1px solid var(--border-color); padding:2px 8px; border-radius:4px; font-size:11px; cursor:pointer; margin-inline-start:5px;">نسخ ID 📋</button>
-          - ${p.price} EGP <br><small><strong>المخزون:</strong> ${stockText}</small>
-        </span>
-        <div style="display:flex; gap:8px; flex-wrap:wrap;">
-          <button type="button" class="cancel-btn" style="padding:6px 10px; font-size:12px;" onclick="window.toggleProductActiveQuick('${escapeHtml(p.id)}', ${active})">${active ? 'إخفاء' : 'تفعيل'}</button>
-          <button type="button" class="submit-btn" style="padding:6px 12px; font-size:12px;" onclick="window.editProduct('${escapeHtml(p.id)}')">تعديل</button>
-          <button type="button" class="delete-btn" onclick="window.deleteProduct('${escapeHtml(p.id)}')">حذف</button>
-        </div>
-      </div>`);
+    const row = document.createElement('div');
+    row.className = 'admin-item-row';
+    row.innerHTML = `
+      <span style="flex:1; line-height:1.6;">
+        ${statusText} ${featuredText} <strong>${escapeHtml(title)}</strong>${noImgBadge}
+        <small style="color:var(--accent-neon); font-family:monospace;">(ID: ${escapeHtml(p.id)})</small>
+        <button type="button" class="copy-prod-id-btn" style="background:var(--surface-1); color:var(--accent-neon); border:1px solid var(--border-color); padding:2px 8px; border-radius:4px; font-size:11px; cursor:pointer; margin-inline-start:5px;">نسخ ID 📋</button>
+        - ${p.price} EGP <br><small><strong>المخزون:</strong> ${stockText}${vaultBadge}</small>
+      </span>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <button type="button" class="cancel-btn toggle-prod-btn" style="padding:6px 10px; font-size:12px;">${active ? 'إخفاء' : 'تفعيل'}</button>
+        <button type="button" class="submit-btn edit-prod-btn" style="padding:6px 12px; font-size:12px;">تعديل</button>
+        <button type="button" class="delete-btn delete-prod-btn">حذف</button>
+      </div>`;
+
+    row.querySelector('.copy-prod-id-btn').onclick = () => navigator.clipboard.writeText(p.id).then(() => window.showToast('تم نسخ الـ ID بنجاح 📋', 'success'));
+    row.querySelector('.toggle-prod-btn').onclick = () => window.toggleProductActiveQuick(p.id, active);
+    row.querySelector('.edit-prod-btn').onclick = () => window.editProduct(p.id);
+    row.querySelector('.delete-prod-btn').onclick = () => window.deleteProduct(p.id);
+    list.appendChild(row);
   });
 };
 
@@ -1172,8 +1278,7 @@ window.addSlide = async () => {
   btn.textContent = 'جاري الإضافة ⏳...';
   btn.disabled = true;
   try {
-    const imgUrl = await window.uploadImageToImgBB(fileInput.files[0]);
-    if (!imgUrl) throw new Error("فشل الرفع");
+    const imgUrl = await window.uploadImageToImgBB(fileInput.files[0], { isReceipt: false, preset: 'slide' });
     const slides = window.storeState.slides ? [...window.storeState.slides] : [];
     slides.push({ title, desc, link, imgUrl });
     await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'config', 'main'), { slides }, { merge: true });
@@ -1186,7 +1291,7 @@ window.addSlide = async () => {
     window.renderAdminSlides();
     window.renderPromoSlider();
   } catch (e) {
-    window.showToast('فشل الإضافة', 'error');
+    window.showToast(e?.message || 'فشل الإضافة', 'error');
   } finally {
     btn.textContent = origText;
     btn.disabled = false;
@@ -1230,6 +1335,9 @@ window.saveGeneralSettings = async () => {
       AED: Number(document.getElementById('admRateAED').value),
       USD: Number(document.getElementById('admRateUSD').value)
     };
+    if (!(rates.SAR > 0 && rates.AED > 0 && rates.USD > 0)) {
+      return window.showToast('أسعار الصرف يجب أن تكون أكبر من صفر!', 'error');
+    }
     const payments = {
       instapay: document.getElementById('admInstapay').value,
       vodafone: document.getElementById('admVodafone').value,

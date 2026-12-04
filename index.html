@@ -33,7 +33,7 @@
 <link rel="canonical" id="canonicalLink" href="https://bn-max.com/">
 <meta property="og:title" id="metaOgTitle" content="BN MAX | Digital Marketplace - متجر الألعاب والخدمات الرقمية">
 <meta property="og:description" id="metaOgDesc" content="وجهتك الأولى لشحن الألعاب، المفاتيح الرقمية، برامج الكمبيوتر، والاشتراكات بأفضل وأرخص الأسعار في مصر والوطن العربي. تسليم فوري وضمان كامل.">
-<meta property="og:image" id="metaOgImage" content="https://images.unsplash.com/photo-1550745165-9bc0b252726f?w=1200">
+<meta property="og:image" id="metaOgImage" content="https://bn-max.com/Bn-max.jpg">
 <meta property="og:url" id="metaOgUrl" content="https://bn-max.com/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="BN MAX">
@@ -55,7 +55,7 @@
       "@id": "https://bn-max.com/#organization",
       "name": "BN MAX",
       "url": "https://bn-max.com/",
-      "logo": "https://images.unsplash.com/photo-1550745165-9bc0b252726f?w=600",
+      "logo": "https://bn-max.com/Bn-max.jpg",
       "description": "وجهتك الأولى لشحن الألعاب، المفاتيح الرقمية، والاشتراكات بأفضل الأسعار.",
       "contactPoint": {
         "@type": "ContactPoint",
@@ -253,17 +253,17 @@
         <h3 class="promo-title-1" data-i18n="promo_1_sub">عرض لفترة محدودة</h3>
         <h2 class="promo-highlight-1" data-i18n="promo_1_title">خصم يصل إلى 50%</h2>
         <p class="promo-desc" data-i18n="promo_1_desc">على ألعاب ومفاتيح مختارة</p>
-        <button type="button" class="buy-btn promo-action-btn" onclick="document.getElementById('categoriesBar').scrollIntoView({behavior: 'smooth', block: 'start'})"><span data-i18n="btn_shop_now">تسوق الآن</span> ➔</button>
+        <button type="button" class="buy-btn promo-action-btn" onclick="document.getElementById('categoriesBar').scrollIntoView({behavior: 'smooth', block: 'start'})"><span data-i18n="btn_shop_now">تسوق الآن</span> <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="rtl-flip"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></button>
       </div>
       <div class="promo-banner-card promo-banner-2">
         <h3 class="promo-title-2" data-i18n="promo_2_title">احصل على أفضل العروض</h3>
         <p class="promo-desc" data-i18n="promo_2_desc">عروض حصرية لأعضائنا</p>
-        <button type="button" class="buy-btn buy-now-accent promo-action-btn" onclick="document.getElementById('loginBtnNav').click()"><span data-i18n="btn_join_now">انضم الآن</span> ➔</button>
+        <button type="button" class="buy-btn buy-now-accent promo-action-btn" onclick="document.getElementById('loginBtnNav').click()"><span data-i18n="btn_join_now">انضم الآن</span> <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="rtl-flip"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></button>
       </div>
       <div class="promo-banner-card promo-banner-3">
         <h3 class="promo-title-2" data-i18n="promo_3_title">طلبات الجملة؟</h3>
         <p class="promo-desc" data-i18n="promo_3_desc">للشركات والموزعين</p>
-        <button type="button" class="buy-btn promo-action-btn promo-outline-white" onclick="document.getElementById('whatsappBtn').click()"><span data-i18n="btn_contact">تواصل معنا</span> ➔</button>
+        <button type="button" class="buy-btn promo-action-btn promo-outline-white" onclick="document.getElementById('whatsappBtn').click()"><span data-i18n="btn_contact">تواصل معنا</span> <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="rtl-flip"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></button>
       </div>
     </section>
   </div>
@@ -279,7 +279,7 @@
         <div class="details-left-col">
           <div class="main-image-container interactive-main-box">
             <button type="button" id="prevGalleryBtn" class="nav-arrow left-arrow" style="display:none;" aria-label="السابق">❮</button>
-            <img id="detailMainImage" class="zoomable-image" src="" alt="Product Image" decoding="async" style="display: block;">
+            <img id="detailMainImage" class="zoomable-image" src="Bn-max.jpg" alt="Product Image" decoding="async" style="display: block;">
             <div id="trailerContainer" class="trailer-wrapper" style="display:none;"></div>
             <button type="button" id="nextGalleryBtn" class="nav-arrow right-arrow" style="display:none;" aria-label="التالي">❯</button>
           </div>
@@ -339,6 +339,15 @@
             <div id="detailDeliveryBadge" class="delivery-badge" style="display:none;"></div>
             <div class="stock-status stock-status-txt">
               <span data-i18n="availability">التوفر:</span> <span id="detailStock" style="color: var(--accent-neon);"></span>
+            </div>
+          </div>
+
+          <div class="detail-qty-row" id="detailQtyRow">
+            <span class="detail-qty-label" data-i18n="qty_label">الكمية:</span>
+            <div class="cart-qty-controls">
+              <button type="button" class="qty-btn" id="detailQtyMinus" aria-label="إنقاص">−</button>
+              <span class="qty-val" id="detailQtyVal">1</span>
+              <button type="button" class="qty-btn" id="detailQtyPlus" aria-label="زيادة">+</button>
             </div>
           </div>
 
@@ -477,6 +486,13 @@
         <div id="cartCrossSellList" class="cart-cross-sell-list"></div>
       </div>
       <div class="cart-drawer-footer">
+        <div class="cart-promo-box" id="cartPromoBox" style="margin-bottom: 10px;">
+          <div class="promo-input-row">
+            <input type="text" id="cartPromoCodeInput" placeholder="كود الخصم (اختياري)">
+            <button type="button" class="control-btn submit-btn" id="cartApplyPromoBtn" data-i18n="btn_apply">تطبيق</button>
+          </div>
+          <small id="cartPromoMsg" class="promo-msg-small"></small>
+        </div>
         <div class="cart-total-row">
           <span data-i18n="total">الإجمالي:</span>
           <span id="cartTotalPriceDisplay">0.00</span>
@@ -606,7 +622,7 @@
           </div>
 
           <div class="modal-actions">
-            <button type="button" id="checkoutNextStepBtn" class="submit-btn btn-flex-grow" data-i18n="btn_next_payment">متابعة إلى الدفع ➔</button>
+            <button type="button" id="checkoutNextStepBtn" class="submit-btn btn-flex-grow" data-i18n="btn_next_payment">متابعة إلى الدفع</button>
             <button type="button" class="cancel-btn close-modal-btn" data-i18n="btn_cancel">إلغاء</button>
           </div>
         </div>
