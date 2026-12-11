@@ -44,59 +44,32 @@ const generateSessionSalt = () => {
   return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
 };
 
-const EMAILJS_PUBLIC_KEY = ["T5Irys8", "GSHX5X1", "a63"].join("");
-const EMAILJS_SERVICE_ID = "service_01wl99f";
-const EMAILJS_TEMPLATE_ID = "template_gx1ra8k";
-const EMAILJS_CDN_URL = "https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js";
-let emailJsInitDone = false;
-let emailJsLoadPromise = null;
-
-export const ensureEmailJsReady = async () => {
-  if (typeof window.emailjs === 'undefined') {
-    if (!emailJsLoadPromise) {
-      emailJsLoadPromise = new Promise((resolve, reject) => {
-        const existing = document.querySelector('script[src*="@emailjs/browser"]');
-        if (existing && typeof window.emailjs !== 'undefined') {
-          resolve(window.emailjs);
-          return;
-        }
-        const script = document.createElement('script');
-        script.src = EMAILJS_CDN_URL;
-        script.async = true;
-        const timeoutId = setTimeout(() => {
-          emailJsLoadPromise = null;
-          reject(new Error('EmailJS CDN timeout'));
-        }, 10000);
-        script.onload = () => {
-          clearTimeout(timeoutId);
-          if (typeof window.emailjs !== 'undefined') {
-            resolve(window.emailjs);
-          } else {
-            emailJsLoadPromise = null;
-            reject(new Error('EmailJS CDN unavailable'));
-          }
-        };
-        script.onerror = () => {
-          clearTimeout(timeoutId);
-          emailJsLoadPromise = null;
-          reject(new Error('EmailJS CDN unavailable'));
-        };
-        document.head.appendChild(script);
-      });
-    }
-    await emailJsLoadPromise;
-  }
-  if (typeof window.emailjs === 'undefined') {
-    throw new Error('EmailJS CDN unavailable');
-  }
-  if (!emailJsInitDone) {
+export const sendStoreEmail = async (payload, userOverride = null) => {
+  const activeUser = userOverride || auth.currentUser;
+  const headers = { 'Content-Type': 'application/json' };
+  if (activeUser && typeof activeUser.getIdToken === 'function') {
     try {
-      window.emailjs.init({ publicKey: EMAILJS_PUBLIC_KEY });
+      const token = await activeUser.getIdToken();
+      if (token) headers.Authorization = `Bearer ${token}`;
     } catch (_) {}
-    emailJsInitDone = true;
   }
-  return window.emailjs;
+
+  const resp = await fetch('/api/send-email', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(payload)
+  });
+
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok) {
+    const err = new Error(data?.error || `Email API error ${resp.status}`);
+    err.status = resp.status;
+    err.details = data;
+    throw err;
+  }
+  return data;
 };
+window.sendStoreEmail = sendStoreEmail;
 
 const fallbackHashHex = (input) => {
   let h1 = 0x811c9dc5;
@@ -197,6 +170,9 @@ export const initAuth = (translations, initialLang, onUserChangeCallback) => {
       createdAt: serverTimestamp()
     };
     await setDoc(userDocRef, newProfile, { merge: true });
+    if (safeEmail) {
+      sendStoreEmail({ type: 'welcome', email: safeEmail, name: fallbackSafeName }, user).catch(() => {});
+    }
     return { ...newProfile, photoURL: user.photoURL || '' };
   };
 
@@ -414,18 +390,12 @@ export const initAuth = (translations, initialLang, onUserChangeCallback) => {
       const otpHash = await hashOTP(otpCode, normalizedEmail, sessionSalt);
       const expiresAt = Date.now() + 10 * 60 * 1000;
 
-      const mailer = await ensureEmailJsReady();
-      const customMessage = `كود التفعيل الخاص بك هو:<div class="otp-box">${otpCode}</div>صالح لمدة 10 دقائق. لا تشارك هذا الكود مع أحد.`;
-      await mailer.send(
-        EMAILJS_SERVICE_ID,
-        EMAILJS_TEMPLATE_ID,
-        {
-          to_name: safeName,
-          to_email: normalizedEmail,
-          custom_message: customMessage
-        },
-        { publicKey: EMAILJS_PUBLIC_KEY }
-      );
+      await sendStoreEmail({
+        type: 'otp',
+        email: normalizedEmail,
+        name: safeName,
+        otp: otpCode
+      });
 
       otpFailedAttempts = 0;
       sessionStorage.setItem('bn_temp_reg', JSON.stringify({
@@ -440,28 +410,24 @@ export const initAuth = (translations, initialLang, onUserChangeCallback) => {
       startResendCooldown(resendBtn, getLang, 60);
       window.showToast(isAr ? '✉️ تم إرسال كود التفعيل إلى بريدك!' : '✉️ Verification code sent!', 'success');
     } catch (e) {
-      console.error('EmailJS OTP send error:', e?.status, e?.text, e);
+      console.error('OTP email send error:', e?.status, e?.message, e);
       if (resendBtn) resendBtn.disabled = false;
       const status = Number(e?.status || 0);
       let errMsg = isAr
         ? 'حدث خطأ أثناء إرسال الكود، حاول مرة أخرى.'
         : 'Failed to send code, try again.';
-      if (e?.message === 'EmailJS CDN unavailable' || e?.message === 'EmailJS CDN timeout') {
+      if (status === 429) {
         errMsg = isAr
-          ? 'تعذر تحميل خدمة البريد، تأكد من الاتصال أو عطّل مانع الإعلانات وحاول مجدداً.'
-          : 'Unable to load email service. Check your connection or disable ad blockers.';
-      } else if (status === 412) {
+          ? 'تم تجاوز حد الإرسال المؤقت، انتظر دقيقة وحاول مجدداً.'
+          : 'Too many requests. Please wait a moment and try again.';
+      } else if (status === 401 || status === 403) {
         errMsg = isAr
-          ? 'فشل إرسال الكود (412): يرجى إعادة ربط خدمة البريد في لوحة EmailJS.'
-          : 'Send failed (412): Please reconnect Gmail/Email service in EmailJS.';
-      } else if (status === 426 || status === 429) {
+          ? 'تعذر التحقق من مصدر الطلب، تأكد من فتح المتجر من الرابط الرسمي bn-max.com.'
+          : 'Request origin rejected. Please use bn-max.com.';
+      } else if (status >= 500) {
         errMsg = isAr
-          ? 'تم تجاوز حد الإرسال المؤقت لخدمة البريد، حاول مرة أخرى لاحقاً.'
-          : 'Email sending quota or rate limit exceeded. Try again later.';
-      } else if (status > 0) {
-        errMsg = isAr
-          ? `فشل إرسال الكود (كود ${status})، يرجى مراجعة إعدادات البريد.`
-          : `Failed to send code (status ${status}).`;
+          ? 'خدمة البريد غير متاحة مؤقتاً أو إعدادات الخادم غير مكتملة.'
+          : 'Email service temporarily unavailable.';
       }
       window.showToast(errMsg, 'error');
     } finally {
@@ -592,21 +558,14 @@ export const initAuth = (translations, initialLang, onUserChangeCallback) => {
       if (authModal) authModal.style.display = 'none';
       window.showToast(isAr ? '🎉 تم إنشاء الحساب وتفعيله بنجاح!' : '🎉 Account created and verified!', 'success');
 
-      ensureEmailJsReady()
-        .then((mailer) => {
-          const welcomeMessage = `حسابك دلوقتي جاهز ومفعل بنجاح.<br>تقدر تتصفح أحدث العروض، وتضيف منتجاتك المفضلة، وتتابع طلباتك بكل سهولة وأمان.<br><br><div class="btn-container"><a href="https://bn-max.com" class="btn">تصفح العروض الآن 🚀</a></div>`;
-          return mailer.send(
-            EMAILJS_SERVICE_ID,
-            EMAILJS_TEMPLATE_ID,
-            {
-              to_name: regName,
-              to_email: regEmail,
-              custom_message: welcomeMessage
-            },
-            { publicKey: EMAILJS_PUBLIC_KEY }
-          );
-        })
-        .catch(() => {});
+      sendStoreEmail(
+        {
+          type: 'welcome',
+          email: regEmail,
+          name: regName
+        },
+        userObj
+      ).catch(() => {});
 
       clearResendCooldown();
       sessionStorage.removeItem('bn_temp_reg');

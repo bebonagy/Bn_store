@@ -1,6 +1,6 @@
 // app.js
 import { db, appId } from './firebase-config.js';
-import { initAuth, checkIsAdmin } from './auth.js';
+import { initAuth, checkIsAdmin, sendStoreEmail } from './auth.js';
 import { uploadImageToImgBB } from './media-utils.js';
 import {
   collection,
@@ -16,12 +16,6 @@ import {
   serverTimestamp,
   runTransaction
 } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
-
-if (typeof emailjs !== 'undefined') {
-  try {
-    emailjs.init({ publicKey: ["T5Irys8", "GSHX5X1", "a63"].join("") });
-  } catch (_) {}
-}
 
 window.checkIsAdmin = checkIsAdmin;
 let adminModulePromise = null;
@@ -2734,6 +2728,19 @@ const processCheckout = async (isWhatsApp) => {
     });
 
     const appliedPromoSnapshot = validatedPromo;
+    sendStoreEmail({
+      type: 'order_received',
+      orderId: newOrderRef.id,
+      customerName: currentUserProfile?.name || currentUserProfile?.email || 'عميلنا العزيز',
+      productName: productTitles.join(' + ').slice(0, 480),
+      finalPrice: Number(finalSecureSelectedCurrency),
+      finalPriceEGP: finalSecurePriceEGP,
+      currency,
+      paymentMethod: paymentMethodText,
+      senderInfo,
+      transactionId,
+      customerData
+    }).catch(() => {});
     if (window.isBuyNowCheckout) {
       window.buyNowItem = null;
       window.isBuyNowCheckout = false;

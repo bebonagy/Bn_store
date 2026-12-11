@@ -1,6 +1,7 @@
 // admin.js
 import { db, appId } from './firebase-config.js';
 import { uploadImageToImgBB, formatImageBytes } from './media-utils.js';
+import { sendStoreEmail } from './auth.js';
 import {
   collection,
   doc,
@@ -885,14 +886,31 @@ window.updateOrderStatus = async (orderId, status, triggerBtn = null) => {
     if (status === 'cancelled') {
       if (order) await window.refundOrderStock(order);
       await updateDoc(orderRef, { status, deliveredCode: codeToDeliver, updatedAt: serverTimestamp() });
+      if (order?.userEmail) {
+        sendStoreEmail({
+          type: 'order_status',
+          status: 'cancelled',
+          orderId,
+          customerEmail: order.userEmail,
+          productName: order.productName || ''
+        }).catch(() => {});
+      }
       window.showToast('تم إلغاء الطلب!', 'success');
     } else if (status === 'completed') {
       const updatedVaultCounts = {};
+      let completedOrderMeta = null;
       await runTransaction(db, async (transaction) => {
         const orderSnap = await transaction.get(orderRef);
         if (!orderSnap.exists()) throw new Error('الطلب غير موجود!');
         const dbOrder = orderSnap.data();
         if (dbOrder.status === 'completed') throw new Error('هذا الطلب مكتمل بالفعل!');
+        completedOrderMeta = {
+          customerEmail: dbOrder.userEmail || order?.userEmail || '',
+          productName: dbOrder.productName || order?.productName || '',
+          finalPrice: dbOrder.finalPrice ?? order?.finalPrice ?? '',
+          currency: dbOrder.currency || order?.currency || 'EGP',
+          externalLink: dbOrder.externalLink || order?.externalLink || ''
+        };
 
         const multiCodesArr = [];
         const itemsList = dbOrder.items ? dbOrder.items : (dbOrder.productIds ? dbOrder.productIds.map(id => ({ id })) : []);
@@ -1000,6 +1018,15 @@ window.updateOrderStatus = async (orderId, status, triggerBtn = null) => {
 
       Object.keys(updatedVaultCounts).forEach(pid => { window.vaultCountsCache[pid] = updatedVaultCounts[pid]; });
       if (Object.keys(updatedVaultCounts).length > 0) window.renderAdminProducts?.(true);
+      if (completedOrderMeta?.customerEmail) {
+        sendStoreEmail({
+          type: 'order_status',
+          status: 'completed',
+          orderId,
+          ...completedOrderMeta,
+          deliveredCode: codeToDeliver
+        }).catch(() => {});
+      }
       window.showToast('تم إكمال الطلب، خصم المخزون، وتسليم الكود بنجاح! ✅', 'success');
     }
   } catch (e) {
