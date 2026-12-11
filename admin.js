@@ -1,6 +1,6 @@
 // admin.js
 import { db, appId } from './firebase-config.js';
-import { uploadImageToImgBB } from './media-utils.js';
+import { uploadImageToImgBB, formatImageBytes } from './media-utils.js';
 import {
   collection,
   doc,
@@ -81,11 +81,12 @@ window.autoTranslateProductFields = async () => {
       ['newProdReqAr', 'newProdReqEn'],
       ['newProdBadgeAr', 'newProdBadgeEn']
     ];
+    const tasks = [];
     for (const [arId, enId] of pairs) {
       const arEl = document.getElementById(arId);
       const enEl = document.getElementById(enId);
       if (arEl && enEl && arEl.value.trim() && !enEl.value.trim()) {
-        enEl.value = await window.translateArToEn(arEl.value.trim());
+        tasks.push(window.translateArToEn(arEl.value.trim()).then(res => { enEl.value = res; }));
       }
     }
     const varRows = document.querySelectorAll('#variantsList .variant-row');
@@ -93,9 +94,10 @@ window.autoTranslateProductFields = async () => {
       const arInput = row.querySelector('.var-ar');
       const enInput = row.querySelector('.var-en');
       if (arInput && enInput && arInput.value.trim() && !enInput.value.trim()) {
-        enInput.value = await window.translateArToEn(arInput.value.trim());
+        tasks.push(window.translateArToEn(arInput.value.trim()).then(res => { enInput.value = res; }));
       }
     }
+    await Promise.all(tasks);
     window.showToast('✅ تمت الترجمة التلقائية بنجاح!', 'success');
   } catch (e) {
     window.showToast('حدث خطأ أثناء الترجمة.', 'error');
@@ -137,12 +139,9 @@ window.initAdminTabs = () => {
 };
 
 window.copyCustomerData = (encodedText) => {
-  try {
-    const decoded = decodeURIComponent(encodedText);
-    navigator.clipboard.writeText(decoded).then(() => window.showToast('تم النسخ 📋', 'success'));
-  } catch (e) {
-    navigator.clipboard.writeText(encodedText).then(() => window.showToast('تم النسخ 📋', 'success'));
-  }
+  let decoded = encodedText;
+  try { decoded = decodeURIComponent(encodedText); } catch (e) {}
+  navigator.clipboard?.writeText(decoded).then(() => window.showToast('تم النسخ 📋', 'success')).catch(() => {});
 };
 
 window.addVariantInput = (v = { id: '', nameAr: '', nameEn: '', price: '', oldPrice: '', stockQuantity: '', vaultCodes: '' }) => {
@@ -167,7 +166,7 @@ window.addVariantInput = (v = { id: '', nameAr: '', nameEn: '', price: '', oldPr
       <div class="form-group" style="margin-bottom:10px;"><label>السعر القديم (اختياري)</label><input type="number" class="var-old" placeholder="لعمل خصم" value="${escapeHtml(v.oldPrice || '')}"></div>
       <div class="form-group" style="margin-bottom:10px;"><label>الكمية (اختياري)</label><input type="number" class="var-stock" placeholder="غير محدود" value="${v.stockQuantity !== undefined && v.stockQuantity !== null ? escapeHtml(v.stockQuantity) : ''}"></div>
     </div>
-    <div class="form-group" style="margin-bottom:0;"><label>🏦 خزنة الأكواد الخاصة بالباقة (كود في كل سطر)</label><textarea class="var-vault" style="font-family: monospace; direction: ltr; background: rgba(0,0,0,0.45);" rows="2" placeholder="أكواد هذه الباقة فقط...">${escapeHtml(v.vaultCodes || '')}</textarea></div>
+    <div class="form-group" style="margin-bottom:0;"><label>🏦 خزنة الأكواد الخاصة بالباقة (كود في كل سطر)</label><textarea class="var-vault" style="font-family: monospace; direction: ltr; background: var(--bg-color); color: var(--text-main);" rows="2" placeholder="أكواد هذه الباقة فقط...">${escapeHtml(v.vaultCodes || '')}</textarea></div>
   `;
   div.querySelector('.remove-variant-btn').onclick = () => div.remove();
   list.appendChild(div);
@@ -182,7 +181,7 @@ window.addPromoInput = (p = { code: '', discount: '', expiry: '', productId: '' 
   div.innerHTML = `
     <div class="form-group" style="margin-bottom:0; flex:1;"><label>الكود</label><input type="text" class="promo-code" placeholder="MAX50" value="${escapeHtml(p.code)}"></div>
     <div class="form-group" style="margin-bottom:0; flex:1;"><label>الخصم (%)</label><input type="number" class="promo-disc" placeholder="10" value="${escapeHtml(p.discount)}"></div>
-    <div class="form-group" style="margin-bottom:0; flex:1.5;"><label>ينتهي في</label><input type="datetime-local" class="promo-exp" style="background:var(--bg-color); color:#fff; padding:10px; border-radius:8px; border:1px solid var(--border-color); width:100%;" value="${escapeHtml(p.expiry)}"></div>
+    <div class="form-group" style="margin-bottom:0; flex:1.5;"><label>ينتهي في</label><input type="datetime-local" class="promo-exp" style="background:var(--bg-color); color:var(--text-main); padding:10px; border-radius:8px; border:1px solid var(--border-color); width:100%;" value="${escapeHtml(p.expiry)}"></div>
     <div class="form-group" style="margin-bottom:0; flex:1.5;"><label>ID المنتج (للكل = فارغ)</label><input type="text" class="promo-prod" placeholder="فارغ = الكل" value="${escapeHtml(p.productId || '')}"></div>
     <button type="button" class="delete-btn remove-promo-btn" style="margin-bottom:2px; padding: 11px 14px;">✕</button>`;
   div.querySelector('.remove-promo-btn').onclick = () => div.remove();
@@ -432,7 +431,7 @@ window.injectAdminDashboard = () => {
           <button type="button" class="tab-btn" data-prod-filter="hidden" onclick="window.setAdminProductFilter('hidden', this)">👁️ مخفي</button>
           <button type="button" class="tab-btn" data-prod-filter="low_stock" onclick="window.setAdminProductFilter('low_stock', this)">⚠️ مخزون منخفض</button>
         </div>
-        <input type="search" id="adminProductSearch" class="admin-search-bar" placeholder="بحث بالاسم أو ID المنتج..." oninput="window.renderAdminProducts()">
+        <input type="search" id="adminProductSearch" class="admin-search-bar" placeholder="بحث بالاسم أو ID المنتج..." oninput="window.renderAdminProducts(true)">
         <div id="adminProductsList" style="max-height:420px; overflow-y:auto;"></div>
       </div>
     </div>
@@ -514,18 +513,24 @@ window.loadAdminData = async () => {
 
   try {
     if (window.checkIsAdmin()) {
-      const vaultSnap = await getDocs(collection(db, 'artifacts', appId, 'public', 'data', 'vault'));
+      const [vaultSnap, allOrdersSnap] = await Promise.all([
+        getDocs(collection(db, 'artifacts', appId, 'public', 'data', 'vault')),
+        getDocs(collection(db, 'artifacts', appId, 'public', 'data', 'orders'))
+      ]);
       const counts = {};
       vaultSnap.forEach(d => {
         const v = d.data() || {};
-        const countLines = (txt) => String(txt || '').split('\n').map(s => s.trim()).filter(Boolean).length;
-        let total = countLines(v.generalVaultCodes);
+        let total = countVaultLines(v.generalVaultCodes);
         if (v.variantsVaultCodes && typeof v.variantsVaultCodes === 'object') {
-          Object.values(v.variantsVaultCodes).forEach(txt => { total += countLines(txt); });
+          Object.values(v.variantsVaultCodes).forEach(txt => { total += countVaultLines(txt); });
         }
         counts[d.id] = total;
       });
       window.vaultCountsCache = counts;
+
+      const fullOrdersMap = new Map();
+      allOrdersSnap.forEach(d => fullOrdersMap.set(d.id, { id: d.id, ...d.data() }));
+      window.adminAllOrdersMap = fullOrdersMap;
     }
   } catch (e) {}
 
@@ -635,7 +640,12 @@ window.renderAdminStats = () => {
   const alertBox = document.getElementById('adminLowStockAlert');
   if (!statsGrid) return;
 
-  const orders = window.storeState.orders || [];
+  const liveOrders = window.storeState.orders || [];
+  let orders = liveOrders;
+  if (window.adminAllOrdersMap instanceof Map && window.adminAllOrdersMap.size > 0) {
+    liveOrders.forEach(o => window.adminAllOrdersMap.set(o.id, o));
+    orders = Array.from(window.adminAllOrdersMap.values());
+  }
   const totalOrders = orders.length;
   const pendingOrders = orders.filter(o => o.status === 'pending').length;
   const completedOrders = orders.filter(o => o.status === 'completed').length;
@@ -664,8 +674,8 @@ window.renderAdminStats = () => {
     <div class="admin-stat-card"><div style="font-size:19px; font-weight:800; color:var(--accent-neon);">${totalOrders}</div><div style="font-size:12px; color:var(--text-muted); margin-top:4px;">إجمالي الطلبات</div></div>
     <div class="admin-stat-card"><div style="font-size:19px; font-weight:800; color:var(--warning);">${pendingOrders}</div><div style="font-size:12px; color:var(--text-muted); margin-top:4px;">طلبات معلقة ⏳</div></div>
     <div class="admin-stat-card"><div style="font-size:19px; font-weight:800; color:var(--success);">${completedOrders}</div><div style="font-size:12px; color:var(--text-muted); margin-top:4px;">مكتملة ✅</div></div>
-    <div class="admin-stat-card"><div style="font-size:17px; font-weight:800; color:var(--accent-neon);">${todayRevenueEGP.toFixed(0)} EGP</div><div style="font-size:11.5px; color:var(--text-muted); margin-top:4px;">مبيعات اليوم</div></div>
-    <div class="admin-stat-card"><div style="font-size:17px; font-weight:800; color:#e9d5ff;">${totalRevenueEGP.toFixed(0)} EGP</div><div style="font-size:11.5px; color:var(--text-muted); margin-top:4px;">إجمالي المبيعات</div></div>
+    <div class="admin-stat-card"><div class="price-ltr" style="font-size:17px; font-weight:800; color:var(--accent-neon);">${todayRevenueEGP.toFixed(0)} EGP</div><div style="font-size:11.5px; color:var(--text-muted); margin-top:4px;">مبيعات اليوم</div></div>
+    <div class="admin-stat-card"><div class="price-ltr" style="font-size:17px; font-weight:800; color:var(--accent-purple);">${totalRevenueEGP.toFixed(0)} EGP</div><div style="font-size:11.5px; color:var(--text-muted); margin-top:4px;">إجمالي المبيعات</div></div>
   `;
 
   if (alertBox) {
@@ -720,15 +730,19 @@ window.renderAdminOrders = () => {
     const safeCustomerData = escapeHtml(o.customerData);
     const encodedCustomerData = encodeURIComponent(o.customerData || '');
     const safePaymentMethod = escapeHtml(o.paymentMethod || 'EGP');
-    const discountBadge = o.discountApplied > 0 ? `<span style="color:var(--success); font-weight:bold;">[خصم ${o.discountApplied}%]</span>` : '';
+    const safeDiscount = Number(o.discountApplied) > 0 ? `<span style="color:var(--success); font-weight:bold;">[خصم ${escapeHtml(o.discountApplied)}%]</span>` : '';
+    const safePrice = escapeHtml(o.finalPrice);
+    const safeCurrency = escapeHtml(o.currency || 'EGP');
+    const safePriceEgp = o.finalPriceEGP ? `(≈ ${escapeHtml(o.finalPriceEGP)} EGP)` : '';
+    const safeStatus = escapeHtml(o.status || 'pending');
     const receiptView = o.receiptImage
       ? `<div style="margin-top:8px;"><a href="${safeUrlLocal(o.receiptImage)}" target="_blank" rel="noopener noreferrer" style="color:var(--accent-neon); text-decoration:underline;">📄 عرض الإيصال</a></div>`
       : `<div style="margin-top:6px;"><small style="color:var(--warning);">📲 لم يُرفق إيصال بالموقع (تحقق من واتساب)</small></div>`;
-    const deleteBtn = isArchived ? `<button type="button" class="delete-btn" style="position:absolute; bottom:10px; inset-inline-end:10px; padding:4px 8px; font-size:11px;" onclick="window.deleteAdminOrder('${o.id}')">حذف نهائي 🗑️</button>` : '';
+    const deleteBtn = isArchived ? `<button type="button" class="delete-btn" style="position:absolute; bottom:10px; inset-inline-end:10px; padding:4px 8px; font-size:11px;" onclick="window.deleteAdminOrder('${escapeHtml(o.id)}')">حذف نهائي 🗑️</button>` : '';
 
-    let html = `<div class="admin-item-row" style="flex-direction:column; align-items:flex-start; position:relative; padding-bottom: ${isArchived ? '42px' : '12px'}"><span style="position:absolute; top:10px; inset-inline-end:10px; font-size:11px; color:var(--text-muted);">${window.formatDate(o.createdAt)}</span><div style="width:100%; margin-bottom:8px; line-height:1.65; padding-inline-end: 110px;"><strong>الطلب:</strong> <span style="color:var(--accent-neon);">${safeProductName}</span> | <strong>الإيميل:</strong> ${safeEmail}<br><small><strong>السعر:</strong> <span style="color:var(--accent-neon);">${o.finalPrice} ${o.currency || 'EGP'}</span> ${o.finalPriceEGP ? `(≈ ${o.finalPriceEGP} EGP)` : ''} ${discountBadge}</small><br><small><strong>طريقة الدفع:</strong> ${safePaymentMethod} | <strong>محول من:</strong> ${safeSender} | <strong style="color:var(--accent-neon);">رقم العملية:</strong> ${safeTxId}<br><strong style="color:var(--accent-neon);">بيانات الاستلام:</strong> ${safeCustomerData} <button type="button" onclick="window.copyCustomerData('${encodedCustomerData}')" style="background:var(--accent-neon); color:#000; border:none; padding:2px 7px; border-radius:4px; font-size:10.5px; font-weight:bold; cursor:pointer;">نسخ</button></small><br>${receiptView}<small style="display:block; margin-top:5px;"><strong>الحالة:</strong> <span style="color:${o.status === 'completed' ? 'var(--success)' : o.status === 'cancelled' ? 'var(--danger)' : 'var(--warning)'}">${o.status}</span></small>${isArchived && o.deliveredCode ? `<small style="display:block; color:var(--success);"><strong>الكود المُسلم:</strong> ${escapeHtml(o.deliveredCode)}</small>` : ''}</div>${deleteBtn}`;
+    let html = `<div class="admin-item-row" style="flex-direction:column; align-items:flex-start; position:relative; padding-bottom: ${isArchived ? '42px' : '12px'}"><div style="width:100%; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:4px;"><strong>الطلب: <span style="color:var(--accent-neon);">${safeProductName}</span></strong><span style="font-size:11px; color:var(--text-muted);">${escapeHtml(window.formatDate(o.createdAt))}</span></div><div style="width:100%; margin-bottom:8px; line-height:1.65;"><strong>الإيميل:</strong> ${safeEmail}<br><small><strong>السعر:</strong> <span class="price-ltr" style="color:var(--accent-neon);">${safePrice} ${safeCurrency}</span> ${safePriceEgp} ${safeDiscount}</small><br><small><strong>طريقة الدفع:</strong> ${safePaymentMethod} | <strong>محول من:</strong> ${safeSender} | <strong style="color:var(--accent-neon);">رقم العملية:</strong> ${safeTxId}<br><strong style="color:var(--accent-neon);">بيانات الاستلام:</strong> ${safeCustomerData} <button type="button" onclick="window.copyCustomerData('${encodedCustomerData}')" style="background:var(--accent-neon); color:#000; border:none; padding:2px 7px; border-radius:4px; font-size:10.5px; font-weight:bold; cursor:pointer;">نسخ</button></small><br>${receiptView}<small style="display:block; margin-top:5px;"><strong>الحالة:</strong> <span style="color:${o.status === 'completed' ? 'var(--success)' : o.status === 'cancelled' ? 'var(--danger)' : 'var(--warning)'}">${safeStatus}</span></small>${isArchived && o.deliveredCode ? `<small style="display:block; color:var(--success);"><strong>الكود المُسلم:</strong> ${escapeHtml(o.deliveredCode)}</small>` : ''}</div>${deleteBtn}`;
     if (!isArchived) {
-      html += `<div style="display:flex; gap:8px; width:100%; flex-wrap:wrap; margin-top:5px; border-top:1px dashed var(--border-color); padding-top:10px;"><input type="text" id="code_${o.id}" placeholder="اكتب كود التفعيل هنا (أو اتركه فارغاً للسحب من الخزنة)..." value="${escapeHtml(o.deliveredCode || '')}" style="flex:1; min-width:200px; padding:9px; border-radius:8px; background:var(--surface-1); color:#fff; border:1px solid var(--border-color);"><button type="button" class="submit-btn" style="padding:8px 14px;" onclick="window.updateOrderStatus('${o.id}', 'completed')">إكمال ✅</button><button type="button" class="delete-btn" onclick="window.updateOrderStatus('${o.id}', 'cancelled')">إلغاء ❌</button></div>`;
+      html += `<div style="display:flex; gap:8px; width:100%; flex-wrap:wrap; margin-top:5px; border-top:1px dashed var(--border-color); padding-top:10px;"><input type="text" id="code_${escapeHtml(o.id)}" placeholder="اكتب كود التفعيل هنا (أو اتركه فارغاً للسحب من الخزنة)..." value="${escapeHtml(o.deliveredCode || '')}" style="flex:1; min-width:200px; padding:9px; border-radius:8px; background:var(--surface-1); color:var(--text-main); border:1px solid var(--border-color);"><button type="button" class="submit-btn" style="padding:8px 14px;" onclick="window.updateOrderStatus('${escapeHtml(o.id)}', 'completed', this)">إكمال ✅</button><button type="button" class="delete-btn" onclick="window.updateOrderStatus('${escapeHtml(o.id)}', 'cancelled', this)">إلغاء ❌</button></div>`;
     }
     html += `</div>`;
     return html;
@@ -742,7 +756,7 @@ window.renderAdminOrders = () => {
 };
 
 window.refundOrderStock = async (order) => {
-  if (!order || order.status !== 'completed') return;
+  if (!order) return;
   let itemsToRefund = [];
   if (order.items && Array.isArray(order.items)) itemsToRefund = order.items;
   else if (order.productIds) itemsToRefund = order.productIds.map(pid => ({ id: pid, title: order.productName || 'منتج' }));
@@ -750,43 +764,88 @@ window.refundOrderStock = async (order) => {
 
   const grouped = itemsToRefund.reduce((acc, item) => {
     const key = `${item.id}_${item.variantId || 'none'}`;
-    if (!acc[key]) acc[key] = { id: item.id, variantId: item.variantId, qty: 0 };
+    if (!acc[key]) acc[key] = { id: item.id, variantId: item.variantId || null, qty: 0, title: item.title || order.productName };
     acc[key].qty += 1;
     return acc;
   }, {});
 
+  const parsedDelivered = {};
+  if (order.deliveredCode) {
+    String(order.deliveredCode).split(' || ').forEach(part => {
+      const idx = part.indexOf(': ');
+      if (idx > 0) {
+        const tKey = part.slice(0, idx).trim();
+        const codeVal = part.slice(idx + 2).trim();
+        if (codeVal) {
+          if (!parsedDelivered[tKey]) parsedDelivered[tKey] = [];
+          parsedDelivered[tKey].push(codeVal);
+        }
+      }
+    });
+  }
+
   const uniquePids = [...new Set(itemsToRefund.map(i => i.id))];
 
   await runTransaction(db, async (transaction) => {
+    const orderRef = doc(db, 'artifacts', appId, 'public', 'data', 'orders', order.id);
+    const liveOrdSnap = order.id ? await transaction.get(orderRef) : null;
+    if (liveOrdSnap && liveOrdSnap.exists() && liveOrdSnap.data().status !== 'completed') return;
+
     const prodSnaps = {};
+    const vaultSnaps = {};
     for (const pid of uniquePids) {
       const pRef = doc(db, 'artifacts', appId, 'public', 'data', 'products', pid);
-      const snap = await transaction.get(pRef);
-      if (snap.exists()) prodSnaps[pid] = { ref: pRef, data: snap.data() };
+      const vRef = doc(db, 'artifacts', appId, 'public', 'data', 'vault', pid);
+      const [pSnap, vSnap] = await Promise.all([transaction.get(pRef), transaction.get(vRef)]);
+      if (pSnap.exists()) prodSnaps[pid] = { ref: pRef, data: pSnap.data() };
+      if (vSnap.exists()) vaultSnaps[pid] = { ref: vRef, data: vSnap.data(), dirty: false };
     }
 
     for (const key in grouped) {
-      const { id, variantId, qty } = grouped[key];
-      if (!prodSnaps[id]) continue;
-      const pData = prodSnaps[id].data;
-      if (variantId && pData.variants) {
-        const vIndex = pData.variants.findIndex(v => (v.id || v.nameEn) === variantId);
-        if (vIndex !== -1 && pData.variants[vIndex].stockQuantity !== undefined && pData.variants[vIndex].stockQuantity !== null) {
-          pData.variants[vIndex].stockQuantity += qty;
+      const { id, variantId, qty, title } = grouped[key];
+      if (prodSnaps[id]) {
+        const pData = prodSnaps[id].data;
+        if (variantId && pData.variants) {
+          const vIndex = pData.variants.findIndex(v => (v.id || v.nameEn) === variantId);
+          if (vIndex !== -1 && pData.variants[vIndex].stockQuantity !== undefined && pData.variants[vIndex].stockQuantity !== null) {
+            pData.variants[vIndex].stockQuantity += qty;
+          }
+        } else if (pData.stockQuantity !== undefined && pData.stockQuantity !== null) {
+          pData.stockQuantity += qty;
         }
-      } else if (pData.stockQuantity !== undefined && pData.stockQuantity !== null) {
-        pData.stockQuantity += qty;
+      }
+
+      const vInfo = vaultSnaps[id];
+      const returnCodes = parsedDelivered[title] ? parsedDelivered[title].splice(0, qty) : [];
+      if (vInfo && returnCodes.length > 0) {
+        const vd = vInfo.data;
+        if (variantId && vd.variantsVaultCodes && Object.prototype.hasOwnProperty.call(vd.variantsVaultCodes, variantId)) {
+          const existing = String(vd.variantsVaultCodes[variantId] || '').split('\n').map(s => s.trim()).filter(Boolean);
+          vd.variantsVaultCodes[variantId] = [...returnCodes, ...existing].join('\n');
+          vInfo.dirty = true;
+        } else if (vd.hasGeneralVault) {
+          const existing = String(vd.generalVaultCodes || '').split('\n').map(s => s.trim()).filter(Boolean);
+          vd.generalVaultCodes = [...returnCodes, ...existing].join('\n');
+          vInfo.dirty = true;
+        }
       }
     }
 
     for (const pid of uniquePids) {
-      if (!prodSnaps[pid]) continue;
-      const { ref, data } = prodSnaps[pid];
-      if (data.variants && data.variants.length > 0) {
-        const anyVarAvailable = data.variants.some(v => v.stockQuantity === null || v.stockQuantity === undefined || v.stockQuantity > 0);
-        transaction.update(ref, { variants: data.variants, inStock: anyVarAvailable });
-      } else if (data.stockQuantity !== undefined && data.stockQuantity !== null) {
-        transaction.update(ref, { stockQuantity: data.stockQuantity, inStock: data.stockQuantity > 0 });
+      if (prodSnaps[pid]) {
+        const { ref, data } = prodSnaps[pid];
+        if (data.variants && data.variants.length > 0) {
+          const anyVarAvailable = data.variants.some(v => v.stockQuantity === null || v.stockQuantity === undefined || v.stockQuantity > 0);
+          transaction.update(ref, { variants: data.variants, inStock: anyVarAvailable });
+        } else if (data.stockQuantity !== undefined && data.stockQuantity !== null) {
+          transaction.update(ref, { stockQuantity: data.stockQuantity, inStock: data.stockQuantity > 0 });
+        }
+      }
+      if (vaultSnaps[pid]?.dirty) {
+        transaction.update(vaultSnaps[pid].ref, {
+          generalVaultCodes: vaultSnaps[pid].data.generalVaultCodes || '',
+          variantsVaultCodes: vaultSnaps[pid].data.variantsVaultCodes || {}
+        });
       }
     }
   });
@@ -797,44 +856,57 @@ window.deleteAdminOrder = async (orderId) => {
   const confirmed = await askConfirm('تأكيد الحذف النهائي لهذا الطلب؟', 'حذف الطلب');
   if (!confirmed) return;
   try {
-    const order = window.storeState.orders.find(o => o.id === orderId);
+    const order = (window.adminAllOrdersMap?.get(orderId)) || window.storeState.orders.find(o => o.id === orderId);
     if (order && order.status === 'completed') await window.refundOrderStock(order);
     await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'orders', orderId));
+    window.adminAllOrdersMap?.delete(orderId);
     window.showToast('🗑️ تم الحذف', 'success');
+    window.renderAdminStats?.();
   } catch (e) {
     window.showToast('فشل الحذف', 'error');
   }
 };
 
-window.updateOrderStatus = async (orderId, status) => {
+window._updatingOrderIds = window._updatingOrderIds || new Set();
+
+window.updateOrderStatus = async (orderId, status, triggerBtn = null) => {
   if (!window.checkIsAdmin()) return window.showToast('غير مصرح لك بتنفيذ هذا الإجراء!', 'error');
+  if (window._updatingOrderIds.has(orderId)) return;
   const codeInput = document.getElementById(`code_${orderId}`);
-  if (!codeInput) return;
+  const order = (window.adminAllOrdersMap?.get(orderId)) || window.storeState.orders.find(o => o.id === orderId);
+  const origText = triggerBtn?.textContent;
+  window._updatingOrderIds.add(orderId);
+  if (triggerBtn) { triggerBtn.disabled = true; triggerBtn.textContent = '⏳...'; }
+
   try {
     const orderRef = doc(db, 'artifacts', appId, 'public', 'data', 'orders', orderId);
-    let codeToDeliver = codeInput.value.trim();
-    const order = window.storeState.orders.find(o => o.id === orderId);
+    let codeToDeliver = codeInput ? codeInput.value.trim() : (order?.deliveredCode || '');
 
     if (status === 'cancelled') {
-      if (order && order.status === 'completed') await window.refundOrderStock(order);
+      if (order) await window.refundOrderStock(order);
       await updateDoc(orderRef, { status, deliveredCode: codeToDeliver, updatedAt: serverTimestamp() });
       window.showToast('تم إلغاء الطلب!', 'success');
-    } else if (status === 'completed' && order) {
-      const multiCodesArr = [];
-      const itemsList = order.items ? order.items : (order.productIds ? order.productIds.map(id => ({ id })) : []);
-
-      const groupedItems = itemsList.reduce((acc, item) => {
-        const key = `${item.id}_${item.variantId || 'main'}`;
-        if (!acc[key]) acc[key] = { id: item.id, variantId: item.variantId, qty: 0, title: item.title || order.productName };
-        acc[key].qty += 1;
-        return acc;
-      }, {});
-
-      const uniquePids = [...new Set(itemsList.map(i => i.id))];
-
+    } else if (status === 'completed') {
+      const updatedVaultCounts = {};
       await runTransaction(db, async (transaction) => {
+        const orderSnap = await transaction.get(orderRef);
+        if (!orderSnap.exists()) throw new Error('الطلب غير موجود!');
+        const dbOrder = orderSnap.data();
+        if (dbOrder.status === 'completed') throw new Error('هذا الطلب مكتمل بالفعل!');
+
+        const multiCodesArr = [];
+        const itemsList = dbOrder.items ? dbOrder.items : (dbOrder.productIds ? dbOrder.productIds.map(id => ({ id })) : []);
+        const groupedItems = itemsList.reduce((acc, item) => {
+          const key = `${item.id}_${item.variantId || 'main'}`;
+          if (!acc[key]) acc[key] = { id: item.id, variantId: item.variantId || null, qty: 0, title: item.title || dbOrder.productName };
+          acc[key].qty += 1;
+          return acc;
+        }, {});
+
+        const uniquePids = [...new Set(itemsList.map(i => i.id))];
         const prodSnapshots = {};
         const vaultSnapshots = {};
+
         for (const pid of uniquePids) {
           const pRef = doc(db, 'artifacts', appId, 'public', 'data', 'products', pid);
           const pSnap = await transaction.get(pRef);
@@ -846,30 +918,34 @@ window.updateOrderStatus = async (orderId, status) => {
           }
         }
 
-        if (order.status !== 'completed') {
-          for (const key of Object.keys(groupedItems)) {
-            const req = groupedItems[key];
-            if (!prodSnapshots[req.id]) continue;
-            const pData = prodSnapshots[req.id].data;
-            if (req.variantId && pData.variants && pData.variants.length > 0) {
-              const vIndex = pData.variants.findIndex(v => (v.id || v.nameEn) === req.variantId);
-              if (vIndex !== -1 && pData.variants[vIndex].stockQuantity !== undefined && pData.variants[vIndex].stockQuantity !== null) {
-                pData.variants[vIndex].stockQuantity = Math.max(0, pData.variants[vIndex].stockQuantity - req.qty);
+        for (const key of Object.keys(groupedItems)) {
+          const req = groupedItems[key];
+          if (!prodSnapshots[req.id]) continue;
+          const pData = prodSnapshots[req.id].data;
+          if (req.variantId && pData.variants && pData.variants.length > 0) {
+            const vIndex = pData.variants.findIndex(v => (v.id || v.nameEn) === req.variantId);
+            if (vIndex !== -1 && pData.variants[vIndex].stockQuantity !== undefined && pData.variants[vIndex].stockQuantity !== null) {
+              if (pData.variants[vIndex].stockQuantity < req.qty) {
+                throw new Error(`مخزون الباقة (${req.title}) غير كافٍ: المتوفر ${pData.variants[vIndex].stockQuantity}.`);
               }
-            } else if (pData.stockQuantity !== undefined && pData.stockQuantity !== null) {
-              pData.stockQuantity = Math.max(0, pData.stockQuantity - req.qty);
+              pData.variants[vIndex].stockQuantity -= req.qty;
             }
+          } else if (pData.stockQuantity !== undefined && pData.stockQuantity !== null) {
+            if (pData.stockQuantity < req.qty) {
+              throw new Error(`مخزون المنتج (${req.title}) غير كافٍ: المتوفر ${pData.stockQuantity}.`);
+            }
+            pData.stockQuantity -= req.qty;
           }
+        }
 
-          for (const pid of uniquePids) {
-            if (!prodSnapshots[pid]) continue;
-            const { ref, data } = prodSnapshots[pid];
-            if (data.variants && data.variants.length > 0) {
-              const anyVarAvailable = data.variants.some(v => v.stockQuantity === null || v.stockQuantity === undefined || v.stockQuantity > 0);
-              transaction.update(ref, { variants: data.variants, inStock: anyVarAvailable });
-            } else if (data.stockQuantity !== undefined && data.stockQuantity !== null) {
-              transaction.update(ref, { stockQuantity: data.stockQuantity, inStock: data.stockQuantity > 0 });
-            }
+        for (const pid of uniquePids) {
+          if (!prodSnapshots[pid]) continue;
+          const { ref, data } = prodSnapshots[pid];
+          if (data.variants && data.variants.length > 0) {
+            const anyVarAvailable = data.variants.some(v => v.stockQuantity === null || v.stockQuantity === undefined || v.stockQuantity > 0);
+            transaction.update(ref, { variants: data.variants, inStock: anyVarAvailable });
+          } else if (data.stockQuantity !== undefined && data.stockQuantity !== null) {
+            transaction.update(ref, { stockQuantity: data.stockQuantity, inStock: data.stockQuantity > 0 });
           }
         }
 
@@ -880,22 +956,20 @@ window.updateOrderStatus = async (orderId, status) => {
             if (!vaultInfo || !vaultInfo.snap.exists()) continue;
 
             const vData = vaultInfo.snap.data();
-            let targetCodesStr = "";
-            let isVariant = false;
-            let vIdKey = "";
+            const isVariantReq = Boolean(req.variantId);
+            const hasVariantSlot = isVariantReq && vData.variantsVaultCodes && Object.prototype.hasOwnProperty.call(vData.variantsVaultCodes, req.variantId);
+            const usedVarList = Array.isArray(vData.usedVariantIds) ? vData.usedVariantIds : [];
+            const expectsVault = isVariantReq
+              ? (hasVariantSlot || usedVarList.includes(req.variantId))
+              : Boolean(vData.hasGeneralVault || String(vData.generalVaultCodes || '').trim());
 
-            if (req.variantId && vData.variantsVaultCodes && vData.variantsVaultCodes[req.variantId]) {
-              targetCodesStr = vData.variantsVaultCodes[req.variantId];
-              isVariant = true;
-              vIdKey = req.variantId;
-            } else {
-              targetCodesStr = vData.generalVaultCodes || "";
-            }
+            if (!expectsVault) continue;
 
-            if (!targetCodesStr) {
-              throw new Error(`الخزنة فارغة للمنتج (${req.title})! اكتب الكود يدوياً أو أضف أكواد للخزنة أولاً.`);
-            }
-            const codes = targetCodesStr.split('\n').map(c => c.trim()).filter(c => c);
+            const targetCodesStr = isVariantReq
+              ? (hasVariantSlot ? String(vData.variantsVaultCodes[req.variantId] || '') : '')
+              : String(vData.generalVaultCodes || '');
+
+            const codes = targetCodesStr.split('\n').map(c => c.trim()).filter(Boolean);
             if (codes.length < req.qty) {
               throw new Error(`الأكواد في خزنة (${req.title}) غير كافية: المتوفر ${codes.length} والمطلوب ${req.qty}.`);
             }
@@ -903,23 +977,37 @@ window.updateOrderStatus = async (orderId, status) => {
               const extractedCode = codes.shift();
               multiCodesArr.push(`${req.title}: ${extractedCode}`);
             }
-            if (isVariant) {
-              vData.variantsVaultCodes[vIdKey] = codes.join('\n');
+            if (isVariantReq) {
+              vData.variantsVaultCodes = vData.variantsVaultCodes || {};
+              vData.variantsVaultCodes[req.variantId] = codes.join('\n');
               transaction.update(vaultInfo.ref, { variantsVaultCodes: vData.variantsVaultCodes });
             } else {
-              transaction.update(vaultInfo.ref, { generalVaultCodes: codes.join('\n') });
+              vData.generalVaultCodes = codes.join('\n');
+              transaction.update(vaultInfo.ref, { generalVaultCodes: vData.generalVaultCodes });
             }
+
+            let remainingTotal = countVaultLines(vData.generalVaultCodes);
+            if (vData.variantsVaultCodes && typeof vData.variantsVaultCodes === 'object') {
+              Object.values(vData.variantsVaultCodes).forEach(txt => { remainingTotal += countVaultLines(txt); });
+            }
+            updatedVaultCounts[req.id] = remainingTotal;
           }
           if (multiCodesArr.length > 0) codeToDeliver = multiCodesArr.join(' || ');
         }
 
         transaction.update(orderRef, { status, deliveredCode: codeToDeliver, updatedAt: serverTimestamp() });
       });
+
+      Object.keys(updatedVaultCounts).forEach(pid => { window.vaultCountsCache[pid] = updatedVaultCounts[pid]; });
+      if (Object.keys(updatedVaultCounts).length > 0) window.renderAdminProducts?.(true);
       window.showToast('تم إكمال الطلب، خصم المخزون، وتسليم الكود بنجاح! ✅', 'success');
     }
   } catch (e) {
     console.error(e);
     window.showToast(e?.message || 'خطأ في التحديث', 'error');
+  } finally {
+    window._updatingOrderIds.delete(orderId);
+    if (triggerBtn) { triggerBtn.disabled = false; triggerBtn.textContent = origText; }
   }
 };
 
@@ -1125,13 +1213,15 @@ window.saveProduct = async () => {
   btn.disabled = true;
 
   try {
-    if (titleAr && !titleEn) titleEn = await window.translateArToEn(titleAr);
-    if (descAr && !descEn) descEn = await window.translateArToEn(descAr);
-    if (reqAr && !reqEn) reqEn = await window.translateArToEn(reqAr);
-    if (badgeAr && !badgeEn) badgeEn = await window.translateArToEn(badgeAr);
+    const transTasks = [];
+    if (titleAr && !titleEn) transTasks.push(window.translateArToEn(titleAr).then(v => { titleEn = v; }));
+    if (descAr && !descEn) transTasks.push(window.translateArToEn(descAr).then(v => { descEn = v; }));
+    if (reqAr && !reqEn) transTasks.push(window.translateArToEn(reqAr).then(v => { reqEn = v; }));
+    if (badgeAr && !badgeEn) transTasks.push(window.translateArToEn(badgeAr).then(v => { badgeEn = v; }));
 
     const variants = [];
     const variantsVaultMap = {};
+    const usedVariantIds = [];
     const varRows = document.querySelectorAll('#variantsList .variant-row');
     for (const row of varRows) {
       const vId = row.dataset.variantId || `v_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`;
@@ -1148,10 +1238,16 @@ window.saveProduct = async () => {
         btn.disabled = false;
         return window.showToast('تحقق من اسم وسعر كل باقة مضافة قبل الحفظ!', 'error');
       }
-      if (!nameEn) nameEn = await window.translateArToEn(nameAr);
-      variants.push({ id: vId, nameAr, nameEn, price: vPrice, oldPrice: vOld, stockQuantity: vStock !== '' ? Number(vStock) : null });
-      if (vVault) variantsVaultMap[vId] = vVault;
+      const varEntry = { id: vId, nameAr, nameEn, price: vPrice, oldPrice: vOld, stockQuantity: vStock !== '' ? Number(vStock) : null };
+      if (!nameEn) transTasks.push(window.translateArToEn(nameAr).then(v => { varEntry.nameEn = v; }));
+      variants.push(varEntry);
+      if (vVault && vVault.trim()) {
+        variantsVaultMap[vId] = vVault;
+        usedVariantIds.push(vId);
+      }
     }
+    await Promise.all(transTasks);
+
     if (variants.length > 0) price = Math.min(...variants.map(v => v.price));
     if (!titleAr || price <= 0) {
       btn.textContent = origText;
@@ -1167,21 +1263,28 @@ window.saveProduct = async () => {
     let bannerUrl = bannerUrlEl ? (bannerUrlEl.value.trim() ? safeUrlLocal(bannerUrlEl.value.trim()) : '') : (oldP?.bannerUrl || '');
     const gallery = Array.isArray(window.tempGalleryUrls) ? [...window.tempGalleryUrls] : [];
 
+    window.lastImageCompressionInfo = null;
+    const uploadTasks = [];
     const coverInput = document.getElementById('newProdImgFileInput');
     if (coverInput && coverInput.files[0]) {
-      imgUrl = await window.uploadImageToImgBB(coverInput.files[0], { isReceipt: false, preset: 'cover' });
+      uploadTasks.push(window.uploadImageToImgBB(coverInput.files[0], { isReceipt: false, preset: 'cover' }).then(url => { imgUrl = url; }));
     }
     const bannerInput = document.getElementById('newProdBannerFileInput');
     if (bannerInput && bannerInput.files[0]) {
-      bannerUrl = await window.uploadImageToImgBB(bannerInput.files[0], { isReceipt: false, preset: 'banner' });
+      uploadTasks.push(window.uploadImageToImgBB(bannerInput.files[0], { isReceipt: false, preset: 'banner' }).then(url => { bannerUrl = url; }));
     }
     const galleryInput = document.getElementById('newProdGallery');
     if (galleryInput && galleryInput.files.length > 0) {
-      for (let i = 0; i < galleryInput.files.length; i++) {
-        const url = await window.uploadImageToImgBB(galleryInput.files[i], { isReceipt: false, preset: 'gallery' });
-        gallery.push(url);
-      }
+      const galResults = [];
+      Array.from(galleryInput.files).forEach((f, idx) => {
+        uploadTasks.push(window.uploadImageToImgBB(f, { isReceipt: false, preset: 'gallery' }).then(url => { galResults[idx] = url; }));
+      });
+      await Promise.all(uploadTasks);
+      galResults.forEach(u => { if (u) gallery.push(u); });
+    } else {
+      await Promise.all(uploadTasks);
     }
+    const compInfo = window.lastImageCompressionInfo;
 
     let computedInStock = true;
     if (variants.length > 0) {
@@ -1205,15 +1308,17 @@ window.saveProduct = async () => {
 
     await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'vault', targetProductId), {
       generalVaultCodes,
-      variantsVaultCodes: variantsVaultMap
+      variantsVaultCodes: variantsVaultMap,
+      hasGeneralVault: Boolean(generalVaultCodes.trim()),
+      usedVariantIds
     });
 
-    const countLines = (txt) => String(txt || '').split('\n').map(s => s.trim()).filter(Boolean).length;
-    let totalCodes = countLines(generalVaultCodes);
-    Object.values(variantsVaultMap).forEach(txt => { totalCodes += countLines(txt); });
+    let totalCodes = countVaultLines(generalVaultCodes);
+    Object.values(variantsVaultMap).forEach(txt => { totalCodes += countVaultLines(txt); });
     window.vaultCountsCache[targetProductId] = totalCodes;
 
-    window.showToast(window.editingProductId ? '✏️ تم التعديل!' : '📦 تمت الإضافة بنجاح!', 'success');
+    const compNote = compInfo ? ` (ضغط الصور: ${formatImageBytes(compInfo.originalSize)} ← ${formatImageBytes(compInfo.compressedSize)})` : '';
+    window.showToast((window.editingProductId ? '✏️ تم التعديل!' : '📦 تمت الإضافة بنجاح!') + compNote, 'success');
     window.cancelEdit();
   } catch (e) {
     console.error(e);
@@ -1272,8 +1377,11 @@ window.editProduct = async (id) => {
       const vData = vaultSnap.data();
       setVal('newProdVault', vData.generalVaultCodes || '');
       clonedVariants.forEach(v => {
-        if (vData.variantsVaultCodes && vData.variantsVaultCodes[v.id]) {
-          v.vaultCodes = vData.variantsVaultCodes[v.id];
+        const vMap = vData.variantsVaultCodes || {};
+        if (vMap[v.id] !== undefined) {
+          v.vaultCodes = vMap[v.id];
+        } else if (v.nameEn && vMap[v.nameEn] !== undefined) {
+          v.vaultCodes = vMap[v.nameEn];
         }
       });
     } else {
@@ -1395,10 +1503,10 @@ window.setAdminProductFilter = (filterKey, btnEl) => {
   window.adminProductFilter = filterKey || 'all';
   document.querySelectorAll('#adminProductFilterBar .tab-btn').forEach(b => b.classList.remove('active'));
   if (btnEl) btnEl.classList.add('active');
-  window.renderAdminProducts();
+  window.renderAdminProducts(true);
 };
 
-window.renderAdminProducts = () => {
+window.renderAdminProducts = (skipBundleRefresh = false) => {
   const list = document.getElementById('adminProductsList');
   const searchInput = document.getElementById('adminProductSearch');
   if (!list) return;
@@ -1416,9 +1524,11 @@ window.renderAdminProducts = () => {
     summaryEl.textContent = `الإجمالي: ${products.length} | مفعل: ${activeCount} | مخفي: ${hiddenCount} | بدون صورة: ${noImgCount}`;
   }
 
-  const curBundleId = document.getElementById('newProdBundleId')?.value || '';
-  const curBundleVarId = document.getElementById('newProdBundleTargetVariant')?.value || '';
-  window.populateBundleProductSelect?.(curBundleId, curBundleVarId, window.editingProductId || null);
+  if (!skipBundleRefresh) {
+    const curBundleId = document.getElementById('newProdBundleId')?.value || '';
+    const curBundleVarId = document.getElementById('newProdBundleTargetVariant')?.value || '';
+    window.populateBundleProductSelect?.(curBundleId, curBundleVarId, window.editingProductId || null);
+  }
 
   const isLowStockProd = (p) => {
     if (p.variants && p.variants.length > 0) {
@@ -1467,7 +1577,7 @@ window.renderAdminProducts = () => {
     row.className = 'admin-item-row';
     row.innerHTML = `
       <div style="display:flex; align-items:center; gap:10px; flex:1; min-width:200px;">
-        <img src="${thumbSrc}" alt="${escapeHtml(title)}" loading="lazy" style="width:42px; height:42px; object-fit:cover; border-radius:8px; border:1px solid var(--border-color); flex-shrink:0; background:var(--surface-1);">
+        <img src="${thumbSrc}" alt="${escapeHtml(title)}" loading="lazy" style="width:44px; height:44px; object-fit:contain; padding:2px; border-radius:8px; border:1px solid var(--border-color); flex-shrink:0; background:var(--surface-1);">
         <span style="flex:1; line-height:1.6;">
           ${statusText} ${featuredText} <strong>${escapeHtml(title)}</strong>${noImgBadge}
           <small style="color:var(--accent-neon); font-family:monospace;">(ID: ${escapeHtml(p.id)})</small>
@@ -1482,7 +1592,7 @@ window.renderAdminProducts = () => {
         <button type="button" class="delete-btn delete-prod-btn">حذف</button>
       </div>`;
 
-    row.querySelector('.copy-prod-id-btn').onclick = () => navigator.clipboard.writeText(p.id).then(() => window.showToast('تم نسخ الـ ID بنجاح 📋', 'success'));
+    row.querySelector('.copy-prod-id-btn').onclick = () => navigator.clipboard?.writeText(p.id).then(() => window.showToast('تم نسخ الـ ID بنجاح 📋', 'success')).catch(() => {});
     row.querySelector('.dup-prod-btn').onclick = () => window.duplicateProduct(p.id);
     row.querySelector('.toggle-prod-btn').onclick = () => window.toggleProductActiveQuick(p.id, active);
     row.querySelector('.edit-prod-btn').onclick = () => window.editProduct(p.id);
@@ -1605,8 +1715,7 @@ window.saveGeneralSettings = async () => {
     const bannerAr = document.getElementById('admBannerAr')?.value || '';
     const bannerEn = document.getElementById('admBannerEn')?.value || '';
     const bannerExpiry = document.getElementById('admBannerExpiry')?.value || '';
-    const payload = { rates, payments, promos, whatsapp, announcementEnabled, bannerAr, bannerEn, bannerExpiry };
-    if (categories.length > 0) payload.categories = categories;
+    const payload = { rates, payments, promos, whatsapp, announcementEnabled, bannerAr, bannerEn, bannerExpiry, categories };
     await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'config', 'main'), payload, { merge: true });
     window.storeState.announcementEnabled = announcementEnabled;
     window.storeState.bannerAr = bannerAr;

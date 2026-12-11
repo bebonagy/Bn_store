@@ -2,12 +2,12 @@
 const IMGBB_API_KEY = "84cc90fc7047a2277b2080e5e79b23d2";
 
 const COMPRESS_PRESETS = Object.freeze({
-  cover: { maxWidth: 800, maxHeight: 800, quality: 0.82 },
-  banner: { maxWidth: 1280, maxHeight: 720, quality: 0.82 },
-  slide: { maxWidth: 1280, maxHeight: 720, quality: 0.82 },
-  hero: { maxWidth: 1400, maxHeight: 900, quality: 0.82 },
-  gallery: { maxWidth: 1100, maxHeight: 1100, quality: 0.80 },
-  receipt: { maxWidth: 1200, maxHeight: 1600, quality: 0.80 }
+  cover: { maxWidth: 640, maxHeight: 640, quality: 0.74, targetBytes: 45 * 1024 },
+  banner: { maxWidth: 1080, maxHeight: 608, quality: 0.76, targetBytes: 85 * 1024 },
+  slide: { maxWidth: 1080, maxHeight: 608, quality: 0.76, targetBytes: 85 * 1024 },
+  hero: { maxWidth: 1280, maxHeight: 720, quality: 0.76, targetBytes: 95 * 1024 },
+  gallery: { maxWidth: 900, maxHeight: 900, quality: 0.74, targetBytes: 75 * 1024 },
+  receipt: { maxWidth: 1000, maxHeight: 1400, quality: 0.74, targetBytes: 95 * 1024 }
 });
 
 const replaceExtension = (filename, newExt) => {
@@ -19,13 +19,22 @@ const canvasToBlobAsync = (canvas, mimeType, quality) => {
   return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), mimeType, quality));
 };
 
+export const formatImageBytes = (bytes) => {
+  const n = Number(bytes) || 0;
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+};
+
 /**
- * Compresses and resizes an image file to WebP (preserving transparency) with JPEG fallback.
+ * Aggressively compresses and resizes an image file to WebP (with JPEG fallback)
+ * using adaptive quality steps to hit compact target byte sizes while keeping sharp edges.
  */
 export const compressImage = (file, preset = 'cover') => {
   const cfg = typeof preset === 'object' ? preset : (COMPRESS_PRESETS[preset] || COMPRESS_PRESETS.cover);
+  const targetBytes = cfg.targetBytes || 80 * 1024;
   return new Promise((resolve) => {
-    if (!file || !file.type?.startsWith('image/') || file.type === 'image/svg+xml' || file.type === 'image/gif' || file.size < 50 * 1024) {
+    if (!file || !file.type?.startsWith('image/') || file.type === 'image/svg+xml' || file.type === 'image/gif') {
       resolve(file);
       return;
     }
@@ -36,6 +45,11 @@ export const compressImage = (file, preset = 'cover') => {
     img.onload = async () => {
       URL.revokeObjectURL(objUrl);
       const scale = Math.min(1, cfg.maxWidth / img.width, cfg.maxHeight / img.height);
+      if (file.size < 15 * 1024 && scale === 1) {
+        resolve(file);
+        return;
+      }
+
       const targetW = Math.max(1, Math.round(img.width * scale));
       const targetH = Math.max(1, Math.round(img.height * scale));
 
@@ -48,24 +62,48 @@ export const compressImage = (file, preset = 'cover') => {
         return;
       }
 
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
       ctx.drawImage(img, 0, 0, targetW, targetH);
 
-      let blob = await canvasToBlobAsync(canvas, 'image/webp', cfg.quality);
+      const qualities = [...new Set([cfg.quality ?? 0.75, 0.62, 0.50, 0.42])];
+      let bestBlob = null;
       let outMime = 'image/webp';
       let outExt = '.webp';
 
-      if (!blob || blob.type !== 'image/webp') {
-        outMime = 'image/jpeg';
-        outExt = '.jpg';
-        blob = await canvasToBlobAsync(canvas, outMime, cfg.quality);
+      for (const q of qualities) {
+        const candidate = await canvasToBlobAsync(canvas, 'image/webp', q);
+        if (!candidate || candidate.type !== 'image/webp') {
+          bestBlob = null;
+          break;
+        }
+        bestBlob = candidate;
+        if (candidate.size <= targetBytes) break;
       }
 
-      if (!blob || (blob.size >= file.size && scale === 1)) {
+      if (!bestBlob) {
+        outMime = 'image/jpeg';
+        outExt = '.jpg';
+        for (const q of qualities) {
+          const candidate = await canvasToBlobAsync(canvas, outMime, q);
+          if (!candidate) break;
+          bestBlob = candidate;
+          if (candidate.size <= targetBytes) break;
+        }
+      }
+
+      if (!bestBlob || (bestBlob.size >= file.size && scale === 1)) {
         resolve(file);
         return;
       }
 
-      resolve(new File([blob], replaceExtension(file.name, outExt), { type: outMime }));
+      const outFile = new File([bestBlob], replaceExtension(file.name, outExt), { type: outMime });
+      window.lastImageCompressionInfo = {
+        originalSize: file.size,
+        compressedSize: outFile.size,
+        savedPercent: file.size > 0 ? Math.max(0, Math.round(((file.size - outFile.size) / file.size) * 100)) : 0
+      };
+      resolve(outFile);
     };
 
     img.onerror = () => {

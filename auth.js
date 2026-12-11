@@ -327,14 +327,15 @@ export const initAuth = (translations, initialLang, onUserChangeCallback) => {
 
       sessionStorage.setItem('bn_temp_reg', JSON.stringify({ name, email, otpHash, sessionSalt, expiresAt }));
 
-      if (typeof emailjs !== 'undefined') {
-        const customMessage = `كود التفعيل الخاص بك هو:<div class="otp-box">${otpCode}</div>صالح لمدة 10 دقائق. لا تشارك هذا الكود مع أحد.`;
-        await emailjs.send("service_01wl99f", "template_gx1ra8k", {
-          to_name: name,
-          to_email: email,
-          custom_message: customMessage
-        });
+      if (typeof emailjs === 'undefined') {
+        throw new Error('EmailJS unavailable');
       }
+      const customMessage = `كود التفعيل الخاص بك هو:<div class="otp-box">${otpCode}</div>صالح لمدة 10 دقائق. لا تشارك هذا الكود مع أحد.`;
+      await emailjs.send("service_01wl99f", "template_gx1ra8k", {
+        to_name: name,
+        to_email: email,
+        custom_message: customMessage
+      });
       showAuthView('authViewOTP', translations[getLang()].create_account);
       startResendCooldown(resendBtn, getLang, 60);
       window.showToast(isAr ? '✉️ تم إرسال كود التفعيل إلى بريدك!' : '✉️ Verification code sent!', 'success');

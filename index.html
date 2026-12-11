@@ -6,6 +6,7 @@
 <title id="metaTitle">BN MAX | Digital Marketplace - متجر الألعاب والاشتراكات والخدمات الرقمية</title>
 <meta name="google-site-verification" content="WmlDYszanSc8iphSlp7VxYWOUCW8HkXZ11AjHGAL4Wo" />
 <link rel="icon" href="Bn-max.jpg">
+<link rel="apple-touch-icon" href="icon-192.png">
 <link rel="manifest" href="manifest.json">
 
 <!-- ⚡ منع ومضة تغيير اللغة والاتجاه والمظهر قبل رسم الصفحة -->
@@ -131,7 +132,7 @@
   <div class="desktop-header-wrapper" id="desktopHeaderWrapper">
     <div class="header-top container-wide">
       <div class="header-brand-row">
-        <a href="?" class="logo" id="logoBtn" onclick="event.preventDefault(); window.navigate('home')">
+        <a href="?" class="logo" id="logoBtn" onclick="event.preventDefault(); window.goHomeReset ? window.goHomeReset() : window.navigate('home')">
           <span class="logo-wordmark">BN <span class="max-glow">MAX</span></span>
           <span class="logo-sub">DIGITAL MARKETPLACE</span>
         </a>
@@ -197,7 +198,7 @@
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
     </button>
 
-    <a href="?" class="logo mobile-logo" onclick="event.preventDefault(); window.navigate('home')">
+    <a href="?" class="logo mobile-logo" onclick="event.preventDefault(); window.goHomeReset ? window.goHomeReset() : window.navigate('home')">
       <span class="logo-wordmark">BN <span class="max-glow">MAX</span></span>
     </a>
 
@@ -294,6 +295,16 @@
           <button type="button" class="buy-btn promo-action-btn promo-outline-white" onclick="document.getElementById('whatsappBtn').click()"><span data-i18n="btn_contact">تواصل معنا</span> <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="rtl-flip"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></button>
         </div>
       </div>
+    </section>
+
+    <section class="recently-viewed-section" id="recentlyViewedSection" style="display:none;">
+      <div class="storefront-row-header">
+        <div class="storefront-row-title-wrap">
+          <span class="storefront-row-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></span>
+          <h2 class="storefront-row-title" data-i18n="recently_viewed">شاهدتها مؤخراً</h2>
+        </div>
+      </div>
+      <div id="recentlyViewedGrid" class="storefront-row-grid"></div>
     </section>
 
     <section class="how-it-works-section" id="howItWorksSection">
@@ -728,15 +739,15 @@
           <div class="form-group">
             <label data-i18n="payment_method">اختر طريقة الدفع</label>
             <select id="paymentMethod">
-              <option value="instapay">إنستا باي (InstaPay)</option>
-              <option value="vodafone">فودافون كاش (Vodafone Cash)</option>
-              <option value="orange">أورنج كاش (Orange Cash)</option>
-              <option value="crypto">عملات رقمية (USDT)</option>
+              <option value="instapay" data-i18n="pay_instapay">إنستا باي (InstaPay)</option>
+              <option value="vodafone" data-i18n="pay_vodafone">فودافون كاش (Vodafone Cash)</option>
+              <option value="orange" data-i18n="pay_orange">أورنج كاش (Orange Cash)</option>
+              <option value="crypto" data-i18n="pay_crypto">عملات رقمية (USDT)</option>
             </select>
           </div>
 
           <select id="cryptoNetworkSelect" class="crypto-network-select" style="display:none;">
-            <option value="" disabled selected>-- اختر شبكة التحويل (Network) --</option>
+            <option value="" disabled selected data-i18n="choose_network">-- اختر شبكة التحويل (Network) --</option>
             <option value="trc20">TRC20 (Tron)</option>
             <option value="bep20">BEP20 (BSC)</option>
           </select>
@@ -794,8 +805,8 @@
       <h3 id="confirmDialogTitle">تأكيد الإجراء</h3>
       <p id="confirmDialogMessage" class="confirm-dialog-msg"></p>
       <div class="modal-actions">
-        <button type="button" id="confirmDialogAcceptBtn" class="submit-btn btn-flex-grow">تأكيد</button>
-        <button type="button" id="confirmDialogCancelBtn" class="cancel-btn btn-flex-grow">إلغاء</button>
+        <button type="button" id="confirmDialogAcceptBtn" class="submit-btn btn-flex-grow" data-i18n="btn_confirm">تأكيد</button>
+        <button type="button" id="confirmDialogCancelBtn" class="cancel-btn btn-flex-grow" data-i18n="btn_cancel">إلغاء</button>
       </div>
     </div>
   </div>
