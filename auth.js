@@ -44,11 +44,84 @@ const generateSessionSalt = () => {
   return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
 };
 
+const EMAILJS_PUBLIC_KEY = ["T5Irys8", "GSHX5X1", "a63"].join("");
+const EMAILJS_SERVICE_ID = "service_01wl99f";
+const EMAILJS_TEMPLATE_ID = "template_gx1ra8k";
+const EMAILJS_CDN_URL = "https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js";
+let emailJsInitDone = false;
+let emailJsLoadPromise = null;
+
+export const ensureEmailJsReady = async () => {
+  if (typeof window.emailjs === 'undefined') {
+    if (!emailJsLoadPromise) {
+      emailJsLoadPromise = new Promise((resolve, reject) => {
+        const existing = document.querySelector('script[src*="@emailjs/browser"]');
+        if (existing && typeof window.emailjs !== 'undefined') {
+          resolve(window.emailjs);
+          return;
+        }
+        const script = document.createElement('script');
+        script.src = EMAILJS_CDN_URL;
+        script.async = true;
+        const timeoutId = setTimeout(() => {
+          emailJsLoadPromise = null;
+          reject(new Error('EmailJS CDN timeout'));
+        }, 10000);
+        script.onload = () => {
+          clearTimeout(timeoutId);
+          if (typeof window.emailjs !== 'undefined') {
+            resolve(window.emailjs);
+          } else {
+            emailJsLoadPromise = null;
+            reject(new Error('EmailJS CDN unavailable'));
+          }
+        };
+        script.onerror = () => {
+          clearTimeout(timeoutId);
+          emailJsLoadPromise = null;
+          reject(new Error('EmailJS CDN unavailable'));
+        };
+        document.head.appendChild(script);
+      });
+    }
+    await emailJsLoadPromise;
+  }
+  if (typeof window.emailjs === 'undefined') {
+    throw new Error('EmailJS CDN unavailable');
+  }
+  if (!emailJsInitDone) {
+    try {
+      window.emailjs.init({ publicKey: EMAILJS_PUBLIC_KEY });
+    } catch (_) {}
+    emailJsInitDone = true;
+  }
+  return window.emailjs;
+};
+
+const fallbackHashHex = (input) => {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < input.length; i++) {
+    const c = input.charCodeAt(i);
+    h1 ^= c;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 = Math.imul(h2 ^ c, 0x85ebca6b);
+    h2 ^= h2 >>> 13;
+  }
+  return ((h1 >>> 0).toString(16).padStart(8, '0')) + ((h2 >>> 0).toString(16).padStart(8, '0'));
+};
+
 const hashOTP = async (otp, email, sessionSalt) => {
-  const msgUint8 = new TextEncoder().encode(`${otp}:${email.toLowerCase()}:${sessionSalt}`);
-  const hashBuffer = await crypto.subtle.digest('SHA-256', msgUint8);
-  const hashArray = Array.from(new Uint8Array(hashBuffer));
-  return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
+  const payload = `${otp}:${String(email || '').trim().toLowerCase()}:${sessionSalt}`;
+  if (typeof crypto !== 'undefined' && crypto.subtle && typeof TextEncoder !== 'undefined') {
+    try {
+      const msgUint8 = new TextEncoder().encode(payload);
+      const hashBuffer = await crypto.subtle.digest('SHA-256', msgUint8);
+      const hashArray = Array.from(new Uint8Array(hashBuffer));
+      return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
+    } catch (_) {}
+  }
+  return fallbackHashHex(payload);
 };
 
 const clearResendCooldown = () => {
@@ -100,23 +173,25 @@ export const initAuth = (translations, initialLang, onUserChangeCallback) => {
     const userDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'users', user.uid);
     const userDocSnap = await getDoc(userDocRef);
     const activeLang = getLang();
+    const safeEmail = String(user.email || '').trim().toLowerCase();
+    const fallbackSafeName = String(user.displayName || fallbackName || 'مستخدم').slice(0, 120);
 
     if (userDocSnap.exists()) {
       const data = userDocSnap.data();
       return {
         uid: user.uid,
-        email: user.email,
+        email: safeEmail || String(data.email || '').toLowerCase(),
         photoURL: user.photoURL || '',
         wishlist: [],
         ...data,
-        name: data.name || user.displayName || fallbackName
+        name: String(data.name || fallbackSafeName).slice(0, 120)
       };
     }
 
     const newProfile = {
       uid: user.uid,
-      name: user.displayName || fallbackName,
-      email: user.email || '',
+      name: fallbackSafeName,
+      email: safeEmail,
       wishlist: [],
       language: activeLang,
       createdAt: serverTimestamp()
@@ -171,7 +246,13 @@ export const initAuth = (translations, initialLang, onUserChangeCallback) => {
     const lang = getLang();
     const isAr = lang === 'ar';
 
-    if (parseTempReg()) {
+    const parsedTempReg = parseTempReg();
+    if (parsedTempReg && parsedTempReg.expiresAt && Date.now() > parsedTempReg.expiresAt) {
+      sessionStorage.removeItem('bn_temp_reg');
+    }
+
+    const activeTempReg = parseTempReg();
+    if (activeTempReg) {
       showAuthView('authViewOTP', translations[lang].create_account);
       if (!tempSecurePassword) {
         const recoveryGroup = document.getElementById('recoveryPassGroup');
@@ -295,53 +376,94 @@ export const initAuth = (translations, initialLang, onUserChangeCallback) => {
     showAuthView('authViewLogin', translations[getLang()].btn_login);
   });
 
-  document.getElementById('backToRegFromOTP')?.addEventListener('click', () => {
-    clearResendCooldown();
-    sessionStorage.removeItem('bn_temp_reg');
-    tempSecurePassword = null;
-    const lang = getLang();
-    showAuthView('authViewRegister', translations[lang].create_account);
+  const resetOtpUiState = (lang = getLang()) => {
+    const otpInput = document.getElementById('regOTP');
+    if (otpInput) otpInput.value = '';
     const recoveryGroup = document.getElementById('recoveryPassGroup');
     if (recoveryGroup) recoveryGroup.style.display = 'none';
     const recoveryPass = document.getElementById('regPassRecovery');
     if (recoveryPass) recoveryPass.value = '';
     const msgDisplay = document.getElementById('otpMessageDisplay');
     if (msgDisplay) {
-      msgDisplay.textContent = translations[lang].otp_sent_msg || 'تم إرسال كود التفعيل (OTP) إلى بريدك الإلكتروني بنجاح.';
+      msgDisplay.textContent = translations[lang]?.otp_sent_msg || 'تم إرسال كود التفعيل (OTP) إلى بريدك الإلكتروني بنجاح.';
       msgDisplay.style.color = 'var(--success)';
     }
+  };
+
+  document.getElementById('backToRegFromOTP')?.addEventListener('click', () => {
+    clearResendCooldown();
+    sessionStorage.removeItem('bn_temp_reg');
+    tempSecurePassword = null;
+    otpFailedAttempts = 0;
+    const lang = getLang();
+    showAuthView('authViewRegister', translations[lang].create_account);
+    resetOtpUiState(lang);
   });
 
   const sendOtpForRegistration = async (name, email, btn) => {
     const isAr = getLang() === 'ar';
     const origText = btn ? btn.textContent : '';
     const resendBtn = document.getElementById('resendOtpBtn');
+    const normalizedEmail = String(email || '').trim().toLowerCase();
+    const safeName = String(name || '').trim().slice(0, 120);
     if (btn) { btn.textContent = isAr ? 'جاري الإرسال ⏳...' : 'Sending ⏳...'; btn.disabled = true; }
     if (resendBtn) resendBtn.disabled = true;
     try {
       const otpCode = generateSecureOTP();
       const sessionSalt = generateSessionSalt();
-      const otpHash = await hashOTP(otpCode, email, sessionSalt);
+      const otpHash = await hashOTP(otpCode, normalizedEmail, sessionSalt);
       const expiresAt = Date.now() + 10 * 60 * 1000;
-      otpFailedAttempts = 0;
 
-      sessionStorage.setItem('bn_temp_reg', JSON.stringify({ name, email, otpHash, sessionSalt, expiresAt }));
-
-      if (typeof emailjs === 'undefined') {
-        throw new Error('EmailJS unavailable');
-      }
+      const mailer = await ensureEmailJsReady();
       const customMessage = `كود التفعيل الخاص بك هو:<div class="otp-box">${otpCode}</div>صالح لمدة 10 دقائق. لا تشارك هذا الكود مع أحد.`;
-      await emailjs.send("service_01wl99f", "template_gx1ra8k", {
-        to_name: name,
-        to_email: email,
-        custom_message: customMessage
-      });
+      await mailer.send(
+        EMAILJS_SERVICE_ID,
+        EMAILJS_TEMPLATE_ID,
+        {
+          to_name: safeName,
+          to_email: normalizedEmail,
+          custom_message: customMessage
+        },
+        { publicKey: EMAILJS_PUBLIC_KEY }
+      );
+
+      otpFailedAttempts = 0;
+      sessionStorage.setItem('bn_temp_reg', JSON.stringify({
+        name: safeName,
+        email: normalizedEmail,
+        otpHash,
+        sessionSalt,
+        expiresAt
+      }));
+      resetOtpUiState(getLang());
       showAuthView('authViewOTP', translations[getLang()].create_account);
       startResendCooldown(resendBtn, getLang, 60);
       window.showToast(isAr ? '✉️ تم إرسال كود التفعيل إلى بريدك!' : '✉️ Verification code sent!', 'success');
     } catch (e) {
+      console.error('EmailJS OTP send error:', e?.status, e?.text, e);
       if (resendBtn) resendBtn.disabled = false;
-      window.showToast(isAr ? 'حدث خطأ أثناء إرسال الكود، حاول مرة أخرى.' : 'Failed to send code, try again.', 'error');
+      const status = Number(e?.status || 0);
+      let errMsg = isAr
+        ? 'حدث خطأ أثناء إرسال الكود، حاول مرة أخرى.'
+        : 'Failed to send code, try again.';
+      if (e?.message === 'EmailJS CDN unavailable' || e?.message === 'EmailJS CDN timeout') {
+        errMsg = isAr
+          ? 'تعذر تحميل خدمة البريد، تأكد من الاتصال أو عطّل مانع الإعلانات وحاول مجدداً.'
+          : 'Unable to load email service. Check your connection or disable ad blockers.';
+      } else if (status === 412) {
+        errMsg = isAr
+          ? 'فشل إرسال الكود (412): يرجى إعادة ربط خدمة البريد في لوحة EmailJS.'
+          : 'Send failed (412): Please reconnect Gmail/Email service in EmailJS.';
+      } else if (status === 426 || status === 429) {
+        errMsg = isAr
+          ? 'تم تجاوز حد الإرسال المؤقت لخدمة البريد، حاول مرة أخرى لاحقاً.'
+          : 'Email sending quota or rate limit exceeded. Try again later.';
+      } else if (status > 0) {
+        errMsg = isAr
+          ? `فشل إرسال الكود (كود ${status})، يرجى مراجعة إعدادات البريد.`
+          : `Failed to send code (status ${status}).`;
+      }
+      window.showToast(errMsg, 'error');
     } finally {
       if (btn) { btn.textContent = origText; btn.disabled = false; }
     }
@@ -350,8 +472,8 @@ export const initAuth = (translations, initialLang, onUserChangeCallback) => {
   const handleRegisterSubmit = async () => {
     const isAr = getLang() === 'ar';
     const rawName = document.getElementById('regName')?.value.trim() || '';
-    const name = window.sanitizeText ? window.sanitizeText(rawName, 100) : rawName;
-    const email = document.getElementById('regEmail')?.value.trim() || '';
+    const name = window.sanitizeText ? window.sanitizeText(rawName, 100) : rawName.slice(0, 100);
+    const email = (document.getElementById('regEmail')?.value.trim() || '').toLowerCase();
     const pass = document.getElementById('regPass')?.value || '';
     const passConfirm = document.getElementById('regPassConfirm')?.value || '';
 
@@ -417,7 +539,9 @@ export const initAuth = (translations, initialLang, onUserChangeCallback) => {
         tempSecurePassword = null;
         otpFailedAttempts = 0;
         clearResendCooldown();
-        showAuthView('authViewRegister', translations[getLang()].create_account);
+        const lang = getLang();
+        resetOtpUiState(lang);
+        showAuthView('authViewRegister', translations[lang].create_account);
         return window.showToast(isAr ? 'تم تجاوز الحد الأقصى للمحاولات الخاطئة، يرجى إعادة التسجيل.' : 'Too many invalid attempts. Please register again.', 'error');
       }
       return window.showToast(isAr ? `❌ الكود غير صحيح! (متبقي ${MAX_OTP_ATTEMPTS - otpFailedAttempts} محاولات)` : `❌ Invalid code! (${MAX_OTP_ATTEMPTS - otpFailedAttempts} attempts left)`, 'error');
@@ -428,54 +552,82 @@ export const initAuth = (translations, initialLang, onUserChangeCallback) => {
     btn.textContent = isAr ? 'جاري الإنشاء ⏳...' : 'Creating account ⏳...';
     btn.disabled = true;
 
+    const regEmail = String(tempRegistrationData.email || '').trim().toLowerCase();
+    const regName = String(tempRegistrationData.name || 'مستخدم').trim().slice(0, 120);
+
     isCreatingEmailAccount = true;
     try {
-      const cred = await createUserWithEmailAndPassword(auth, tempRegistrationData.email, tempSecurePassword);
-      await updateProfile(cred.user, { displayName: tempRegistrationData.name });
+      let userObj = null;
+      if (auth.currentUser && String(auth.currentUser.email || '').toLowerCase() === regEmail) {
+        userObj = auth.currentUser;
+      } else {
+        const cred = await createUserWithEmailAndPassword(auth, regEmail, tempSecurePassword);
+        userObj = cred.user;
+      }
+      try {
+        await updateProfile(userObj, { displayName: regName });
+      } catch (_) {}
 
       const newUserDoc = {
-        uid: cred.user.uid,
-        name: tempRegistrationData.name,
-        email: tempRegistrationData.email,
+        uid: userObj.uid,
+        name: regName,
+        email: regEmail,
         wishlist: [],
         language: getLang(),
         createdAt: serverTimestamp()
       };
-      await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'users', cred.user.uid), newUserDoc);
+      await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'users', userObj.uid), newUserDoc, { merge: true });
 
       currentUserProfile = {
-        uid: cred.user.uid,
-        name: tempRegistrationData.name,
-        email: tempRegistrationData.email,
-        photoURL: '',
+        uid: userObj.uid,
+        name: regName,
+        email: regEmail,
+        photoURL: userObj.photoURL || '',
         wishlist: [],
         language: getLang()
       };
       isCreatingEmailAccount = false;
-      if (onUserChangeCallback) onUserChangeCallback(cred.user, currentUserProfile);
+      if (onUserChangeCallback) onUserChangeCallback(userObj, currentUserProfile);
 
       if (authModal) authModal.style.display = 'none';
       window.showToast(isAr ? '🎉 تم إنشاء الحساب وتفعيله بنجاح!' : '🎉 Account created and verified!', 'success');
 
-      if (typeof emailjs !== 'undefined') {
-        const welcomeMessage = `حسابك دلوقتي جاهز ومفعل بنجاح.<br>تقدر تتصفح أحدث العروض، وتضيف منتجاتك المفضلة، وتتابع طلباتك بكل سهولة وأمان.<br><br><div class="btn-container"><a href="https://bn-max.com" class="btn">تصفح العروض الآن 🚀</a></div>`;
-        emailjs.send("service_01wl99f", "template_gx1ra8k", {
-          to_name: tempRegistrationData.name,
-          to_email: tempRegistrationData.email,
-          custom_message: welcomeMessage
-        }).catch(() => {});
-      }
+      ensureEmailJsReady()
+        .then((mailer) => {
+          const welcomeMessage = `حسابك دلوقتي جاهز ومفعل بنجاح.<br>تقدر تتصفح أحدث العروض، وتضيف منتجاتك المفضلة، وتتابع طلباتك بكل سهولة وأمان.<br><br><div class="btn-container"><a href="https://bn-max.com" class="btn">تصفح العروض الآن 🚀</a></div>`;
+          return mailer.send(
+            EMAILJS_SERVICE_ID,
+            EMAILJS_TEMPLATE_ID,
+            {
+              to_name: regName,
+              to_email: regEmail,
+              custom_message: welcomeMessage
+            },
+            { publicKey: EMAILJS_PUBLIC_KEY }
+          );
+        })
+        .catch(() => {});
 
       clearResendCooldown();
       sessionStorage.removeItem('bn_temp_reg');
       tempSecurePassword = null;
-      document.getElementById('regOTP').value = '';
-      document.getElementById('regPassRecovery').value = '';
-      document.getElementById('recoveryPassGroup').style.display = 'none';
+      otpFailedAttempts = 0;
+      resetOtpUiState(getLang());
       runPendingPostLogin();
     } catch (e) {
       isCreatingEmailAccount = false;
-      window.showToast(isAr ? 'خطأ! ربما البريد مستخدم مسبقاً أو كلمة المرور غير صحيحة.' : 'Error! Email may already exist or password is invalid.', 'error');
+      console.error('Register verification error:', e?.code, e);
+      let errMsg = isAr
+        ? 'خطأ! ربما البريد مستخدم مسبقاً أو كلمة المرور غير صحيحة.'
+        : 'Error! Email may already exist or password is invalid.';
+      if (e?.code === 'auth/email-already-in-use') {
+        errMsg = isAr ? 'هذا البريد مسجل مسبقاً، يمكنك تسجيل الدخول مباشرة.' : 'This email is already registered. Please sign in.';
+      } else if (e?.code === 'auth/weak-password') {
+        errMsg = isAr ? 'كلمة المرور ضعيفة جداً (6 أحرف على الأقل).' : 'Password is too weak (at least 6 characters).';
+      } else if (e?.code === 'auth/network-request-failed') {
+        errMsg = isAr ? 'مشكلة في الاتصال بالشبكة، حاول مرة أخرى.' : 'Network error, please try again.';
+      }
+      window.showToast(errMsg, 'error');
       if (document.getElementById('recoveryPassGroup').style.display === 'block') {
         tempSecurePassword = null;
       }

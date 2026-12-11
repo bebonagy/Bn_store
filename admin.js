@@ -772,7 +772,7 @@ window.refundOrderStock = async (order) => {
   const parsedDelivered = {};
   if (order.deliveredCode) {
     String(order.deliveredCode).split(' || ').forEach(part => {
-      const idx = part.indexOf(': ');
+      const idx = part.lastIndexOf(': ');
       if (idx > 0) {
         const tKey = part.slice(0, idx).trim();
         const codeVal = part.slice(idx + 2).trim();

@@ -18,8 +18,9 @@ import {
 } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
 if (typeof emailjs !== 'undefined') {
-  const _0x1a2b = ["\x54\x35\x49\x72\x79\x73\x38\x47\x53\x48\x58\x35\x58\x31\x61\x36\x33"];
-  emailjs.init(_0x1a2b[0]);
+  try {
+    emailjs.init({ publicKey: ["T5Irys8", "GSHX5X1", "a63"].join("") });
+  } catch (_) {}
 }
 
 window.checkIsAdmin = checkIsAdmin;
@@ -555,7 +556,8 @@ const translations = {
   }
 };
 
-let currentLang = localStorage.getItem('bn_lang') || 'ar';
+const _savedLang = localStorage.getItem('bn_lang');
+let currentLang = (_savedLang === 'ar' || _savedLang === 'en') ? _savedLang : 'ar';
 window.getCurrentLang = () => currentLang;
 
 const applyLanguage = () => {
@@ -1335,7 +1337,10 @@ window.toggleWishlist = (prodId, event) => {
     wl = wl.filter(id => id !== prodId);
     window.showToast(t('تمت الإزالة من المفضلة 💔', 'Removed from wishlist 💔'), 'normal');
   } else {
-    wl.push(prodId);
+    if (wl.length >= 100) {
+      return window.showToast(t('وصلت للحد الأقصى للمفضلة (100 منتج)!', 'Wishlist limit reached (100 items)!'), 'error');
+    }
+    wl = [...wl, prodId];
     window.showToast(t('تمت الإضافة للمفضلة ❤️', 'Added to wishlist ❤️'), 'success');
   }
   window.storeState.wishlist = wl;
@@ -1380,6 +1385,10 @@ window.loadProductReviews = (prodId) => {
     detailBadge.textContent = `⭐ ${avgRating} (${revs.length})`;
     detailBadge.dataset.isAutoRating = '1';
     detailBadge.style.display = 'inline-block';
+  } else if (revs.length === 0 && detailBadge && detailBadge.dataset.isAutoRating === '1') {
+    detailBadge.textContent = '';
+    delete detailBadge.dataset.isAutoRating;
+    detailBadge.style.display = 'none';
   }
 
   if (!revs.length) {
@@ -2800,22 +2809,6 @@ document.getElementById('shareProductBtn')?.addEventListener('click', () => {
 
 window.loadMoreAdminOrders = () => {
   window.adminOrdersLimit += 20;
-  if (currentUserProfile) {
-    if (unsubscribeOrders) unsubscribeOrders();
-    const q = window.checkIsAdmin()
-      ? query(collection(db, 'artifacts', appId, 'public', 'data', 'orders'), orderBy('createdAt', 'desc'), limit(window.adminOrdersLimit))
-      : query(collection(db, 'artifacts', appId, 'public', 'data', 'orders'), where('uid', '==', currentUserProfile.uid));
-    unsubscribeOrders = onSnapshot(q, snap => {
-      const ords = [];
-      snap.forEach(d => ords.push({ id: d.id, ...d.data() }));
-      window.storeState.orders = ords.sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
-      window.renderUserOrders();
-      if (window.checkIsAdmin()) {
-        if (window.renderAdminOrders) window.renderAdminOrders();
-        if (window.renderAdminStats) window.renderAdminStats();
-      }
-    });
-  }
 };
 
 const loadSeoFromDB = (data) => {
@@ -2932,6 +2925,9 @@ const setupUIInteractions = () => {
   const closeModalEl = (modal) => {
     if (!modal) return;
     modal.style.display = 'none';
+    if (modal.id === 'authModal') {
+      window.pendingPostLoginAction = null;
+    }
     if (modal.id === 'checkoutModal' && window.isBuyNowCheckout) {
       window.isBuyNowCheckout = false;
       window.buyNowItem = null;
@@ -3137,6 +3133,11 @@ const initApp = () => {
         mergeAndRenderOrders(userUid);
       });
     }
+  };
+
+  window.loadMoreAdminOrders = () => {
+    window.adminOrdersLimit += 20;
+    if (currentUserProfile) subscribeToOrders(currentUserProfile.uid);
   };
 
   let prevAuthUid = null;
