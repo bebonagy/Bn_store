@@ -1,15 +1,28 @@
 // api/send-email.js — Vercel Serverless Function for BN MAX Transactional Emails via Resend
+const crypto = require("crypto");
 
+const FIREBASE_PROJECT_ID = "bn-store-4f0c0";
 const FIREBASE_WEB_API_KEY = "AIzaSyBkt-5W1vLcGvWgJTv95KbpbrnMf7Rm0JU";
 const ADMIN_UID = "CLdxfaDVBGMzQke9sjBXPIctBFQ2";
 const STORE_URL = "https://bn-max.com";
+const GOOGLE_CERTS_URL = "https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com";
 
 const ALLOWED_ORIGINS = [
   "https://bn-max.com",
-  "https://www.bn-max.com",
-  "http://localhost:8765",
-  "http://127.0.0.1:8765"
+  "https://www.bn-max.com"
 ];
+
+let cachedCerts = null;
+let cachedCertsExpiresAt = 0;
+const otpRateBuckets = new Map();
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const decodeBase64Url = (str = "") => {
+  const normalized = str.replace(/-/g, "+").replace(/_/g, "/");
+  const padded = normalized + "=".repeat((4 - (normalized.length % 4)) % 4);
+  return Buffer.from(padded, "base64");
+};
 
 const escapeHtml = (val = "") =>
   String(val)
@@ -43,30 +56,112 @@ const isAllowedOrigin = (req) => {
     try { return new URL(referer).origin; } catch (_) { return ""; }
   })();
   if (ALLOWED_ORIGINS.includes(candidate)) return true;
-  return /^https:\/\/bn-store-eg[a-z0-9-]*\.vercel\.app$/i.test(candidate);
+  if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(candidate)) return true;
+  return /^https:\/\/(bn-store-eg|bn-max)[a-z0-9-]*\.vercel\.app$/i.test(candidate);
+};
+
+const getGoogleFirebaseCerts = async () => {
+  const now = Date.now();
+  if (cachedCerts && now < cachedCertsExpiresAt) return cachedCerts;
+  const resp = await fetch(GOOGLE_CERTS_URL);
+  if (!resp.ok) throw new Error(`Certs fetch failed: ${resp.status}`);
+  const cc = resp.headers.get("cache-control") || "";
+  const maxAgeMatch = cc.match(/max-age=(\d+)/i);
+  const ttlSec = maxAgeMatch ? Number(maxAgeMatch[1]) : 3600;
+  cachedCerts = await resp.json();
+  cachedCertsExpiresAt = now + Math.max(60, ttlSec) * 1000;
+  return cachedCerts;
+};
+
+const verifyFirebaseJwtLocally = async (idToken) => {
+  const parts = idToken.split(".");
+  if (parts.length !== 3) return null;
+  let header;
+  let payload;
+  try {
+    header = JSON.parse(decodeBase64Url(parts[0]).toString("utf8"));
+    payload = JSON.parse(decodeBase64Url(parts[1]).toString("utf8"));
+  } catch (_) {
+    return null;
+  }
+  if (header?.alg !== "RS256" || !header?.kid) return null;
+
+  const certs = await getGoogleFirebaseCerts();
+  const certPem = certs?.[header.kid];
+  if (!certPem) return null;
+
+  const verifier = crypto.createVerify("RSA-SHA256");
+  verifier.update(`${parts[0]}.${parts[1]}`);
+  verifier.end();
+  const sigBuf = decodeBase64Url(parts[2]);
+  if (!verifier.verify(certPem, sigBuf)) return null;
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (payload.aud !== FIREBASE_PROJECT_ID) return null;
+  if (payload.iss !== `https://securetoken.google.com/${FIREBASE_PROJECT_ID}`) return null;
+  if (typeof payload.sub !== "string" || !payload.sub || payload.sub.length > 128) return null;
+  if (Number(payload.exp || 0) <= nowSec - 60) return null;
+  if (Number(payload.iat || 0) > nowSec + 300) return null;
+
+  return {
+    uid: payload.sub,
+    email: String(payload.email || "").trim().toLowerCase()
+  };
 };
 
 const verifyFirebaseIdToken = async (idToken) => {
   if (!idToken || typeof idToken !== "string") return null;
-  const resp = await fetch(
-    `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${FIREBASE_WEB_API_KEY}`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ idToken })
-    }
-  );
-  if (!resp.ok) return null;
-  const data = await resp.json();
-  const user = data?.users?.[0];
-  if (!user || !user.localId) return null;
-  return {
-    uid: user.localId,
-    email: String(user.email || "").trim().toLowerCase()
-  };
+  try {
+    return await verifyFirebaseJwtLocally(idToken);
+  } catch (certErr) {
+    console.warn("Firebase cert verify fallback:", certErr?.message || certErr);
+  }
+  try {
+    const resp = await fetch(
+      `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${FIREBASE_WEB_API_KEY}`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Referer: STORE_URL
+        },
+        body: JSON.stringify({ idToken })
+      }
+    );
+    if (!resp.ok) return null;
+    const data = await resp.json();
+    const user = data?.users?.[0];
+    if (!user || !user.localId) return null;
+    return {
+      uid: user.localId,
+      email: String(user.email || "").trim().toLowerCase()
+    };
+  } catch (_) {
+    return null;
+  }
 };
 
-const sendViaResend = async (apiKey, { from, to, subject, html }) => {
+const checkOtpRateLimit = (req, email) => {
+  const now = Date.now();
+  const windowMs = 10 * 60 * 1000;
+  if (otpRateBuckets.size > 500) otpRateBuckets.clear();
+
+  const forwarded = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim();
+  const ipKey = `ip:${forwarded || req.socket?.remoteAddress || "unknown"}`;
+  const emailKey = `em:${email}`;
+
+  const hit = (key, maxHits) => {
+    const prev = (otpRateBuckets.get(key) || []).filter((ts) => now - ts < windowMs);
+    if (prev.length >= maxHits) return false;
+    prev.push(now);
+    otpRateBuckets.set(key, prev);
+    return true;
+  };
+
+  return hit(emailKey, 5) && hit(ipKey, 12);
+};
+
+const sendViaResend = async (apiKey, { from, to, subject, html }, attempt = 1) => {
   const resp = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: {
@@ -81,6 +176,10 @@ const sendViaResend = async (apiKey, { from, to, subject, html }) => {
     })
   });
   const data = await resp.json().catch(() => ({}));
+  if (resp.status === 429 && attempt < 3) {
+    await sleep(750 * attempt);
+    return sendViaResend(apiKey, { from, to, subject, html }, attempt + 1);
+  }
   if (!resp.ok) {
     const err = new Error(data?.message || `Resend API error ${resp.status}`);
     err.status = resp.status;
@@ -205,7 +304,8 @@ module.exports = async (req, res) => {
     const body = await parseRequestBody(req);
     const type = String(body.type || "").trim();
     const authHeader = req.headers.authorization || "";
-    const bearerToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+    const bearerMatch = authHeader.match(/^Bearer\s+(.+)$/i);
+    const bearerToken = bearerMatch ? bearerMatch[1].trim() : "";
 
     // 1) OTP verification email (before user account is created in Firebase Auth)
     if (type === "otp") {
@@ -215,6 +315,9 @@ module.exports = async (req, res) => {
 
       if (!isValidEmail(email) || !/^\d{6}$/.test(otp)) {
         return res.status(400).json({ error: "Invalid email or OTP format" });
+      }
+      if (!checkOtpRateLimit(req, email)) {
+        return res.status(429).json({ error: "Too many OTP requests, please try again later." });
       }
 
       const html = renderBrandedEmail({
@@ -329,16 +432,16 @@ module.exports = async (req, res) => {
         ctaUrl: STORE_URL
       });
 
-      const sendPromises = [
-        sendViaResend(apiKey, {
-          from: fromAddress,
-          to: targetEmail,
-          subject: `🧾 تأكيد استلام طلبك #${orderId ? orderId.slice(0, 8) : ""} — BN MAX`,
-          html: customerHtml
-        })
-      ];
+      await sendViaResend(apiKey, {
+        from: fromAddress,
+        to: targetEmail,
+        subject: `🧾 تأكيد استلام طلبك #${orderId ? orderId.slice(0, 8) : ""} — BN MAX`,
+        html: customerHtml
+      });
 
+      let adminAlertSent = false;
       if (isValidEmail(adminAlertEmail)) {
+        await sleep(600);
         const adminHtml = renderBrandedEmail({
           preheader: `طلب جديد بقيمة ${finalPrice} ${currency}`,
           badge: "طلب جديد وصل للمتجر 🔔",
@@ -361,18 +464,20 @@ module.exports = async (req, res) => {
           ctaUrl: STORE_URL
         });
 
-        sendPromises.push(
-          sendViaResend(apiKey, {
+        try {
+          await sendViaResend(apiKey, {
             from: fromAddress,
             to: adminAlertEmail,
             subject: `🔔 طلب جديد: ${productName.slice(0, 45)} (${finalPrice} ${currency})`,
             html: adminHtml
-          }).catch(() => {})
-        );
+          });
+          adminAlertSent = true;
+        } catch (adminErr) {
+          console.error("Admin alert email failed:", adminErr?.status, adminErr?.message || adminErr);
+        }
       }
 
-      await Promise.all(sendPromises);
-      return res.status(200).json({ ok: true });
+      return res.status(200).json({ ok: true, adminAlertSent });
     }
 
     // 4) Admin marks order as completed (with delivered code) or cancelled
@@ -395,7 +500,7 @@ module.exports = async (req, res) => {
       const productName = sanitizeSingleLine(body.productName || "المنتج", 480);
       const finalPrice = sanitizeSingleLine(body.finalPrice ?? "", 30);
       const currency = sanitizeSingleLine(body.currency || "EGP", 10);
-      const deliveredCode = String(body.deliveredCode || "").trim().slice(0, 3000);
+      const deliveredCode = String(body.deliveredCode || "").trim().slice(0, 8000);
       const externalLink = String(body.externalLink || "").trim();
       const safeExternalUrl = /^https?:\/\//i.test(externalLink) ? externalLink : STORE_URL;
 

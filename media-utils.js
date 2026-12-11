@@ -131,10 +131,23 @@ export const uploadImageToImgBB = async (file, options = {}) => {
   const formData = new FormData();
   formData.append('image', compressedFile);
 
-  const res = await fetch(`https://api.imgbb.com/1/upload?key=${IMGBB_API_KEY}`, {
-    method: 'POST',
-    body: formData
-  });
+  const resController = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timeoutId = resController ? setTimeout(() => resController.abort(), 25000) : null;
+  let res;
+  try {
+    res = await fetch(`https://api.imgbb.com/1/upload?key=${IMGBB_API_KEY}`, {
+      method: 'POST',
+      body: formData,
+      signal: resController ? resController.signal : undefined
+    });
+  } catch (fetchErr) {
+    if (fetchErr?.name === 'AbortError') {
+      throw new Error('انتهى وقت رفع الصورة إلى ImgBB، حاول مرة أخرى.');
+    }
+    throw fetchErr;
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
+  }
 
   const rawText = await res.text();
   let data = null;

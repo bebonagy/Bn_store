@@ -219,7 +219,12 @@ window.handleSelectChange = (selectEl, customInputId) => {
 
 window.exportOrdersCSV = () => {
   if (!window.checkIsAdmin()) return;
-  const orders = window.storeState.orders || [];
+  const merged = new Map();
+  if (window.adminAllOrdersMap instanceof Map) {
+    window.adminAllOrdersMap.forEach((v, k) => merged.set(k, v));
+  }
+  (window.storeState.orders || []).forEach(o => merged.set(o.id, o));
+  const orders = Array.from(merged.values()).sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
   if (!orders.length) return window.showToast('لا توجد طلبات للتصدير.', 'error');
   const headers = ['OrderID', 'Date', 'Status', 'Email', 'Products', 'FinalPrice', 'Currency', 'FinalPriceEGP', 'PromoCode', 'PaymentMethod', 'TransactionID', 'SenderInfo', 'CustomerData', 'DeliveredCode'];
   const csvEscape = (v) => {
@@ -471,44 +476,51 @@ window.injectAdminDashboard = () => {
 window.loadAdminData = async () => {
   const s = window.storeState;
   const setVal = (id, val) => { const el = document.getElementById(id); if (el) el.value = val ?? ''; };
-  const annCheck = document.getElementById('admAnnouncementEnabled');
-  if (annCheck) annCheck.checked = s.announcementEnabled !== false;
-  setVal('admBannerAr', s.bannerAr);
-  setVal('admBannerEn', s.bannerEn);
-  setVal('admBannerExpiry', s.bannerExpiry);
-  setVal('admWhatsapp', s.whatsapp);
-  if (s.heroConfig) {
-    setVal('heroTitleAr', s.heroConfig.titleAr);
-    setVal('heroTitleEn', s.heroConfig.titleEn);
-    setVal('heroDescAr', s.heroConfig.descAr);
-    setVal('heroDescEn', s.heroConfig.descEn);
-    setVal('heroBtnAr', s.heroConfig.btnTextAr);
-    setVal('heroBtnEn', s.heroConfig.btnTextEn);
-  }
-  const promosList = document.getElementById('promosList');
-  if (promosList) { promosList.replaceChildren(); if (s.promos) s.promos.forEach(p => window.addPromoInput(p)); }
-  const catsList = document.getElementById('categoriesAdminList');
-  if (catsList) { catsList.replaceChildren(); if (s.categories) s.categories.forEach(c => window.addCategoryInput(c)); }
-  if (s.payments) {
-    setVal('admInstapay', s.payments.instapay);
-    setVal('admVodafone', s.payments.vodafone);
-    setVal('admOrange', s.payments.orange);
-    setVal('admCryptoTRC20', s.payments.cryptoTRC20);
-    setVal('admCryptoBEP20', s.payments.cryptoBEP20);
-  }
-  if (s.rates) {
-    setVal('admRateSAR', s.rates.SAR);
-    setVal('admRateAED', s.rates.AED);
-    setVal('admRateUSD', s.rates.USD);
-  }
+  const hydrateConfigFields = (cfg) => {
+    if (!cfg) return;
+    const annEl = document.getElementById('admAnnouncementEnabled');
+    if (annEl) annEl.checked = cfg.announcementEnabled !== false;
+    setVal('admBannerAr', cfg.bannerAr);
+    setVal('admBannerEn', cfg.bannerEn);
+    setVal('admBannerExpiry', cfg.bannerExpiry);
+    setVal('admWhatsapp', cfg.whatsapp);
+    if (cfg.heroConfig) {
+      setVal('heroTitleAr', cfg.heroConfig.titleAr);
+      setVal('heroTitleEn', cfg.heroConfig.titleEn);
+      setVal('heroDescAr', cfg.heroConfig.descAr);
+      setVal('heroDescEn', cfg.heroConfig.descEn);
+      setVal('heroBtnAr', cfg.heroConfig.btnTextAr);
+      setVal('heroBtnEn', cfg.heroConfig.btnTextEn);
+    }
+    const pList = document.getElementById('promosList');
+    if (pList) { pList.replaceChildren(); if (cfg.promos) cfg.promos.forEach(p => window.addPromoInput(p)); }
+    const cList = document.getElementById('categoriesAdminList');
+    if (cList) { cList.replaceChildren(); if (cfg.categories) cfg.categories.forEach(c => window.addCategoryInput(c)); }
+    if (cfg.payments) {
+      setVal('admInstapay', cfg.payments.instapay);
+      setVal('admVodafone', cfg.payments.vodafone);
+      setVal('admOrange', cfg.payments.orange);
+      setVal('admCryptoTRC20', cfg.payments.cryptoTRC20);
+      setVal('admCryptoBEP20', cfg.payments.cryptoBEP20);
+    }
+    if (cfg.rates) {
+      setVal('admRateSAR', cfg.rates.SAR);
+      setVal('admRateAED', cfg.rates.AED);
+      setVal('admRateUSD', cfg.rates.USD);
+    }
+    if (cfg.seo) {
+      setVal('seoTitle', cfg.seo.title);
+      setVal('seoDesc', cfg.seo.desc);
+      setVal('seoKeywords', cfg.seo.keywords);
+    }
+  };
+
+  hydrateConfigFields(s);
 
   try {
     const cfgSnap = await getDoc(doc(db, 'artifacts', appId, 'public', 'data', 'config', 'main'));
-    if (cfgSnap.exists() && cfgSnap.data().seo) {
-      const seo = cfgSnap.data().seo;
-      setVal('seoTitle', seo.title);
-      setVal('seoDesc', seo.desc);
-      setVal('seoKeywords', seo.keywords);
+    if (cfgSnap.exists()) {
+      hydrateConfigFields(cfgSnap.data());
     }
   } catch (e) {}
 
@@ -770,10 +782,24 @@ window.refundOrderStock = async (order) => {
     return acc;
   }, {});
 
+  const knownTitles = Object.values(grouped)
+    .map(g => String(g.title || '').trim())
+    .filter(Boolean)
+    .sort((a, b) => b.length - a.length);
+
   const parsedDelivered = {};
   if (order.deliveredCode) {
     String(order.deliveredCode).split(' || ').forEach(part => {
-      const idx = part.lastIndexOf(': ');
+      const matchedTitle = knownTitles.find(t => part.startsWith(`${t}: `));
+      if (matchedTitle) {
+        const codeVal = part.slice(matchedTitle.length + 2).trim();
+        if (codeVal) {
+          if (!parsedDelivered[matchedTitle]) parsedDelivered[matchedTitle] = [];
+          parsedDelivered[matchedTitle].push(codeVal);
+        }
+        return;
+      }
+      const idx = part.indexOf(': ');
       if (idx > 0) {
         const tKey = part.slice(0, idx).trim();
         const codeVal = part.slice(idx + 2).trim();
@@ -893,7 +919,9 @@ window.updateOrderStatus = async (orderId, status, triggerBtn = null) => {
           orderId,
           customerEmail: order.userEmail,
           productName: order.productName || ''
-        }).catch(() => {});
+        }).catch((mailErr) => {
+          console.warn('Order cancellation email failed:', mailErr?.status, mailErr?.message);
+        });
       }
       window.showToast('تم إلغاء الطلب!', 'success');
     } else if (status === 'completed') {
@@ -1025,7 +1053,9 @@ window.updateOrderStatus = async (orderId, status, triggerBtn = null) => {
           orderId,
           ...completedOrderMeta,
           deliveredCode: codeToDeliver
-        }).catch(() => {});
+        }).catch((mailErr) => {
+          console.warn('Order completion email failed:', mailErr?.status, mailErr?.message);
+        });
       }
       window.showToast('تم إكمال الطلب، خصم المخزون، وتسليم الكود بنجاح! ✅', 'success');
     }
@@ -1333,7 +1363,28 @@ window.saveProduct = async () => {
       await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'products', targetProductId), prodData);
     }
 
-    await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'vault', targetProductId), {
+    const vaultRef = doc(db, 'artifacts', appId, 'public', 'data', 'vault', targetProductId);
+    let existingUsedVariantIds = [];
+    if (window.editingProductId) {
+      try {
+        const oldVaultSnap = await getDoc(vaultRef);
+        if (oldVaultSnap.exists() && Array.isArray(oldVaultSnap.data().usedVariantIds)) {
+          existingUsedVariantIds = oldVaultSnap.data().usedVariantIds;
+        }
+      } catch (_) {}
+    }
+
+    const activeVariantIds = new Set(variants.map(v => v.id));
+    existingUsedVariantIds.forEach(prevVId => {
+      if (activeVariantIds.has(prevVId) && !usedVariantIds.includes(prevVId)) {
+        usedVariantIds.push(prevVId);
+        if (!Object.prototype.hasOwnProperty.call(variantsVaultMap, prevVId)) {
+          variantsVaultMap[prevVId] = '';
+        }
+      }
+    });
+
+    await setDoc(vaultRef, {
       generalVaultCodes,
       variantsVaultCodes: variantsVaultMap,
       hasGeneralVault: Boolean(generalVaultCodes.trim()),

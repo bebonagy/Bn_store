@@ -832,7 +832,8 @@ html[data-theme="light"] .hero-banner-box.has-bg {
 
 .slider-dots {
   position: absolute;
-  bottom: 12px;
+  top: 10px;
+  bottom: auto;
   left: 50%;
   transform: translateX(-50%);
   display: flex;
@@ -840,7 +841,7 @@ html[data-theme="light"] .hero-banner-box.has-bg {
   z-index: 10;
   background: rgba(7, 8, 13, 0.55);
   backdrop-filter: blur(6px);
-  padding: 5px 10px;
+  padding: 4px 10px;
   border-radius: 99px;
 }
 
@@ -2566,7 +2567,7 @@ html[dir="ltr"] .cart-drawer-content {
 .logout-danger-btn { width: 100%; margin-top: 14px; background: var(--danger); color: #fff; border: none; }
 .logout-danger-btn:hover { color: #fff; opacity: 0.9; }
 
-.order-tracker { display: flex; justify-content: space-between; align-items: center; margin: 22px 0 12px 0; position: relative; padding: 0 10px; }
+.order-tracker { display: flex; justify-content: space-between; align-items: center; margin: 20px 0 32px 0; position: relative; padding: 0 10px; }
 .order-tracker::before { content: ''; position: absolute; top: 50%; left: 20px; right: 20px; height: 2px; background: var(--border-color); z-index: 1; transform: translateY(-50%); }
 .tracker-step { position: relative; z-index: 2; background: var(--bg-color); border: 2px solid var(--border-color); width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 13px; color: var(--text-muted); }
 .tracker-step.active { border-color: var(--warning); color: var(--warning); }
@@ -2834,7 +2835,6 @@ html[dir="ltr"] .cart-drawer-content {
 .slider:before { position: absolute; content: ""; height: 16px; width: 16px; left: 3px; bottom: 3px; background-color: var(--text-muted); transition: .3s; border-radius: 50%; }
 input:checked + .slider { background-color: rgba(0, 229, 255, 0.16); border-color: var(--accent-neon); }
 input:checked + .slider:before { transform: translateX(20px); background-color: var(--accent-neon); }
-html[dir="rtl"] input:checked + .slider:before { transform: translateX(-20px); }
 .toggle-row { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; font-size: 13.5px; }
 
 .image-preview-box { width: 100%; height: 120px; background: var(--bg-color); border: 1px dashed var(--border-color); border-radius: 8px; margin-top: 8px; display: flex; align-items: center; justify-content: center; overflow: hidden; }
@@ -2858,21 +2858,33 @@ html[dir="rtl"] input:checked + .slider:before { transform: translateX(-20px); }
 
 .whatsapp-float {
   position: fixed;
-  bottom: 24px;
-  inset-inline-end: 24px;
+  bottom: 16px;
+  inset-inline-end: 16px;
   background: #25d366;
   color: #05070b;
-  padding: 11px 20px;
+  padding: 9px 15px;
   border-radius: 99px;
   text-decoration: none;
   font-weight: 800;
-  font-size: 13.5px;
-  box-shadow: 0 10px 26px rgba(37, 211, 102, 0.35);
+  font-size: 13px;
+  box-shadow: 0 8px 20px rgba(37, 211, 102, 0.32);
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   z-index: 900;
-  transition: transform 0.2s;
+  transition: transform 0.2s, opacity 0.2s;
+}
+
+.bottom-nav-item .icon { position: relative; display: inline-flex; }
+.mobile-nav-dot {
+  position: absolute;
+  top: -2px;
+  inset-inline-end: -4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--danger);
+  border: 1.5px solid var(--surface-1);
 }
 
 .whatsapp-float:hover { transform: translateY(-3px); }
@@ -3198,7 +3210,8 @@ html[data-theme="light"] .mobile-bottom-nav {
   .sticky-bar-btn { width: auto !important; padding: 9px 16px !important; flex-shrink: 0; }
 
   body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
-  .whatsapp-float { bottom: calc(72px + env(safe-area-inset-bottom, 0px)); inset-inline-end: 12px; padding: 8px 13px; font-size: 12px; transition: bottom 0.2s ease, transform 0.2s ease; }
+  .whatsapp-float { bottom: calc(66px + env(safe-area-inset-bottom, 0px)); inset-inline-end: 10px; width: 42px; height: 42px; padding: 0; justify-content: center; font-size: 18px; border-radius: 50%; transition: bottom 0.2s ease, transform 0.2s ease; }
+  .whatsapp-float .wa-label { display: none; }
   body.sticky-buy-active .whatsapp-float { bottom: calc(130px + env(safe-area-inset-bottom, 0px)); }
   .hero-banner-box { padding: 24px 18px; }
   .product-details-container { padding: 18px; }

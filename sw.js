@@ -1,12 +1,10 @@
 // sw.js - Lightweight Network-First Service Worker for BN MAX PWA
-const CACHE_NAME = 'bn-max-shell-v2';
+const CACHE_NAME = 'bn-max-shell-v3';
 const SHELL_ASSETS = [
   './',
   './index.html',
   './style.css',
-  './Bn-max.jpg',
   './icon-192.png',
-  './icon-512.png',
   './manifest.json'
 ];
 
@@ -33,10 +31,15 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/api/')) return;
+  if ((url.pathname === '/' || url.pathname === '/index.html') && url.search) return;
+
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timeoutId = controller ? setTimeout(() => controller.abort(), 6000) : null;
 
   event.respondWith(
-    fetch(req)
+    fetch(req, controller ? { signal: controller.signal } : undefined)
       .then((res) => {
+        if (timeoutId) clearTimeout(timeoutId);
         if (res && res.status === 200 && res.type === 'basic') {
           const copy = res.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {});
@@ -44,6 +47,7 @@ self.addEventListener('fetch', (event) => {
         return res;
       })
       .catch(async () => {
+        if (timeoutId) clearTimeout(timeoutId);
         const cached = await caches.match(req);
         if (cached) return cached;
         if (req.mode === 'navigate') {

@@ -568,13 +568,13 @@
     <span class="text" data-i18n="nav_wishlist">المفضلة</span>
   </button>
   <button type="button" class="bottom-nav-item" data-bottom-nav="account">
-    <span class="icon"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></span>
+    <span class="icon"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg><span id="notificationDotMobile" class="mobile-nav-dot" style="display:none;"></span></span>
     <span class="text" data-i18n="nav_account">حسابي</span>
   </button>
 </nav>
 
-<a href="#" target="_blank" rel="noopener noreferrer" class="whatsapp-float" id="whatsappBtn">
-  <span>💬</span><span data-i18n="support">الدعم الفني</span>
+<a href="#" target="_blank" rel="noopener noreferrer" class="whatsapp-float" id="whatsappBtn" aria-label="الدعم الفني">
+  <span>💬</span><span class="wa-label" data-i18n="support">الدعم الفني</span>
 </a>
 
 <div id="modalsWrapper">
@@ -776,7 +776,6 @@
             <button type="button" id="checkoutPrevStepBtn" class="cancel-btn" data-i18n="btn_prev">السابق</button>
             <button type="submit" id="confirmOrderBtn" class="submit-btn btn-flex-grow">
               <span id="confirmBtnText" data-i18n="btn_confirm_order">تأكيد الطلب</span>
-              <span id="confirmSpinner" class="spinner" style="display:none;"></span>
             </button>
             <button type="button" id="whatsappCheckoutBtn" class="submit-btn whatsapp-checkout-btn">
               <span data-i18n="btn_whatsapp_order">💬 تأكيد وإرسال عبر الواتساب</span>

@@ -51,7 +51,9 @@ export const sendStoreEmail = async (payload, userOverride = null) => {
     try {
       const token = await activeUser.getIdToken();
       if (token) headers.Authorization = `Bearer ${token}`;
-    } catch (_) {}
+    } catch (tokenErr) {
+      console.warn('sendStoreEmail getIdToken error:', tokenErr?.message || tokenErr);
+    }
   }
 
   const resp = await fetch('/api/send-email', {
@@ -133,12 +135,30 @@ const startResendCooldown = (btn, getLang, seconds = 60) => {
 
 export const initAuth = (translations, initialLang, onUserChangeCallback) => {
   const getLang = () => (typeof window.getCurrentLang === 'function' ? window.getCurrentLang() : initialLang);
+  let profileReadyResolve = null;
+  let profileReadyPromise = Promise.resolve();
 
-  const runPendingPostLogin = () => {
+  const beginProfileSync = () => {
+    profileReadyPromise = new Promise((resolve) => {
+      profileReadyResolve = resolve;
+    });
+  };
+  const endProfileSync = () => {
+    if (profileReadyResolve) {
+      profileReadyResolve();
+      profileReadyResolve = null;
+    }
+  };
+
+  const runPendingPostLogin = async () => {
     if (typeof window.pendingPostLoginAction === 'function') {
       const action = window.pendingPostLoginAction;
       window.pendingPostLoginAction = null;
-      setTimeout(() => action(), 120);
+      await Promise.race([
+        profileReadyPromise,
+        new Promise((resolve) => setTimeout(resolve, 4000))
+      ]);
+      setTimeout(() => action(), 60);
     }
   };
 
@@ -171,7 +191,8 @@ export const initAuth = (translations, initialLang, onUserChangeCallback) => {
     };
     await setDoc(userDocRef, newProfile, { merge: true });
     if (safeEmail) {
-      sendStoreEmail({ type: 'welcome', email: safeEmail, name: fallbackSafeName }, user).catch(() => {});
+      sendStoreEmail({ type: 'welcome', email: safeEmail, name: fallbackSafeName }, user)
+        .catch((err) => console.warn('Welcome email (Google/new profile) error:', err?.status, err?.message));
     }
     return { ...newProfile, photoURL: user.photoURL || '' };
   };
@@ -179,6 +200,7 @@ export const initAuth = (translations, initialLang, onUserChangeCallback) => {
   onAuthStateChanged(auth, async (user) => {
     if (isCreatingEmailAccount) return;
     if (user) {
+      beginProfileSync();
       let userData = {
         uid: user.uid,
         email: user.email,
@@ -190,11 +212,14 @@ export const initAuth = (translations, initialLang, onUserChangeCallback) => {
         userData = await ensureUserDoc(user);
       } catch (err) {
         console.error("Error fetching user profile:", err);
+      } finally {
+        currentUserProfile = userData;
+        if (onUserChangeCallback) onUserChangeCallback(user, currentUserProfile);
+        endProfileSync();
       }
-      currentUserProfile = userData;
-      if (onUserChangeCallback) onUserChangeCallback(user, currentUserProfile);
     } else {
       currentUserProfile = null;
+      endProfileSync();
       if (onUserChangeCallback) onUserChangeCallback(null, null);
     }
   });
@@ -382,6 +407,8 @@ export const initAuth = (translations, initialLang, onUserChangeCallback) => {
     const resendBtn = document.getElementById('resendOtpBtn');
     const normalizedEmail = String(email || '').trim().toLowerCase();
     const safeName = String(name || '').trim().slice(0, 120);
+    const isResendBtn = btn && btn.id === 'resendOtpBtn';
+    let otpSentOk = false;
     if (btn) { btn.textContent = isAr ? 'جاري الإرسال ⏳...' : 'Sending ⏳...'; btn.disabled = true; }
     if (resendBtn) resendBtn.disabled = true;
     try {
@@ -396,6 +423,7 @@ export const initAuth = (translations, initialLang, onUserChangeCallback) => {
         name: safeName,
         otp: otpCode
       });
+      otpSentOk = true;
 
       otpFailedAttempts = 0;
       sessionStorage.setItem('bn_temp_reg', JSON.stringify({
@@ -431,7 +459,10 @@ export const initAuth = (translations, initialLang, onUserChangeCallback) => {
       }
       window.showToast(errMsg, 'error');
     } finally {
-      if (btn) { btn.textContent = origText; btn.disabled = false; }
+      if (btn && !(isResendBtn && otpSentOk)) {
+        btn.textContent = origText;
+        btn.disabled = false;
+      }
     }
   };
 
@@ -461,7 +492,7 @@ export const initAuth = (translations, initialLang, onUserChangeCallback) => {
     const isAr = getLang() === 'ar';
     const parsed = parseTempReg();
     if (!parsed) return window.showToast(isAr ? 'انتهت الجلسة، يرجى التسجيل مجدداً.' : 'Session expired, please register again.', 'error');
-    await sendOtpForRegistration(parsed.name, parsed.email, null);
+    await sendOtpForRegistration(parsed.name, parsed.email, document.getElementById('resendOtpBtn'));
   });
 
   const handleVerifyOtp = async () => {
@@ -534,22 +565,33 @@ export const initAuth = (translations, initialLang, onUserChangeCallback) => {
         await updateProfile(userObj, { displayName: regName });
       } catch (_) {}
 
-      const newUserDoc = {
-        uid: userObj.uid,
-        name: regName,
-        email: regEmail,
-        wishlist: [],
-        language: getLang(),
-        createdAt: serverTimestamp()
-      };
-      await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'users', userObj.uid), newUserDoc, { merge: true });
+      const userDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'users', userObj.uid);
+      const existingSnap = await getDoc(userDocRef);
+      if (existingSnap.exists()) {
+        await setDoc(userDocRef, {
+          name: regName,
+          email: regEmail,
+          language: getLang(),
+          updatedAt: serverTimestamp()
+        }, { merge: true });
+      } else {
+        const newUserDoc = {
+          uid: userObj.uid,
+          name: regName,
+          email: regEmail,
+          wishlist: [],
+          language: getLang(),
+          createdAt: serverTimestamp()
+        };
+        await setDoc(userDocRef, newUserDoc);
+      }
 
       currentUserProfile = {
         uid: userObj.uid,
         name: regName,
         email: regEmail,
         photoURL: userObj.photoURL || '',
-        wishlist: [],
+        wishlist: existingSnap.exists() ? (existingSnap.data().wishlist || []) : [],
         language: getLang()
       };
       isCreatingEmailAccount = false;
@@ -558,21 +600,23 @@ export const initAuth = (translations, initialLang, onUserChangeCallback) => {
       if (authModal) authModal.style.display = 'none';
       window.showToast(isAr ? '🎉 تم إنشاء الحساب وتفعيله بنجاح!' : '🎉 Account created and verified!', 'success');
 
-      sendStoreEmail(
+      await sendStoreEmail(
         {
           type: 'welcome',
           email: regEmail,
           name: regName
         },
         userObj
-      ).catch(() => {});
+      ).catch((mailErr) => {
+        console.warn('Welcome email send failed:', mailErr?.status, mailErr?.message);
+      });
 
       clearResendCooldown();
       sessionStorage.removeItem('bn_temp_reg');
       tempSecurePassword = null;
       otpFailedAttempts = 0;
       resetOtpUiState(getLang());
-      runPendingPostLogin();
+      await runPendingPostLogin();
     } catch (e) {
       isCreatingEmailAccount = false;
       console.error('Register verification error:', e?.code, e);

@@ -267,6 +267,7 @@ const DEFAULT_SITE_META = {
   desc: 'BN MAX - متجرك الموثوق لشراء وشحن الألعاب (Steam, PlayStation, Xbox, Epic)، مفاتيح تفعيل الويندوز والبرامج، اشتراكات الذكاء الاصطناعي والمنصات الترفيهية، وبطاقات الهدايا بتسليم فوري وأمان 100%.',
   image: 'https://bn-max.com/Bn-max.jpg'
 };
+const customSeoMeta = { title: '', desc: '' };
 
 window.goHomeReset = () => {
   const searchInput = document.getElementById('searchInput');
@@ -320,9 +321,17 @@ window.navigate = async (view, id = null, pushState = true) => {
 
   let canonicalUrl = "https://bn-max.com/";
   let ogUrl = "https://bn-max.com/";
-  let pageTitle = DEFAULT_SITE_META.title;
-  let pageDesc = DEFAULT_SITE_META.desc;
+  let pageTitle = customSeoMeta.title || DEFAULT_SITE_META.title;
+  let pageDesc = customSeoMeta.desc || DEFAULT_SITE_META.desc;
   let pageImage = DEFAULT_SITE_META.image;
+
+  if (view === 'home') {
+    document.querySelectorAll('.bottom-nav-item').forEach(b => {
+      b.classList.toggle('active', b.dataset.bottomNav === 'home');
+    });
+  } else {
+    document.querySelectorAll('.bottom-nav-item').forEach(b => b.classList.remove('active'));
+  }
 
   if (view === 'details' && id) {
     canonicalUrl = `https://bn-max.com/?product=${id}`;
@@ -598,6 +607,7 @@ const applyLanguage = () => {
   setAria('#detailQtyPlus', 'زيادة', 'Increase');
   setAria('#themeToggleBtn', 'تبديل المظهر', 'Toggle theme');
   setAria('#mobileThemeToggleBtn', 'تبديل المظهر', 'Toggle theme');
+  setAria('.mobile-bottom-nav', 'تنقل الموبايل', 'Mobile navigation');
 
   window.renderAnnouncementBar();
   window.renderPromoSlider();
@@ -773,18 +783,33 @@ window.renderPromoSlider = () => {
       dotsContainer.appendChild(dot);
     });
 
+    const restartSliderAutoplay = () => {
+      if (slideInterval) clearInterval(slideInterval);
+      if (window.storeState.slides.length > 1) {
+        slideInterval = setInterval(() => {
+          if (document.getElementById('homeView')?.style.display === 'none') return;
+          currentSlideIndex = (currentSlideIndex + 1) % window.storeState.slides.length;
+          updateSliderPosition();
+        }, 4500);
+      }
+    };
+
+    dotsContainer.querySelectorAll('.slider-dot').forEach((dotEl, idx) => {
+      dotEl.onclick = (e) => {
+        e.stopPropagation();
+        currentSlideIndex = idx;
+        updateSliderPosition();
+        restartSliderAutoplay();
+      };
+    });
+
     if (slideInterval) clearInterval(slideInterval);
     const prevSlideBtn = document.getElementById('sliderPrevBtn');
     const nextSlideBtn = document.getElementById('sliderNextBtn');
     const hasMultiSlides = window.storeState.slides.length > 1;
     if (prevSlideBtn) prevSlideBtn.style.display = hasMultiSlides ? 'flex' : 'none';
     if (nextSlideBtn) nextSlideBtn.style.display = hasMultiSlides ? 'flex' : 'none';
-    if (hasMultiSlides) {
-      slideInterval = setInterval(() => {
-        currentSlideIndex = (currentSlideIndex + 1) % window.storeState.slides.length;
-        updateSliderPosition();
-      }, 4500);
-    }
+    restartSliderAutoplay();
 
     let startX = 0, startY = 0;
     track.ontouchstart = (e) => { startX = e.touches[0].clientX; startY = e.touches[0].clientY; };
@@ -797,6 +822,7 @@ window.renderPromoSlider = () => {
         if (diffX > 0) currentSlideIndex = (currentSlideIndex + 1) % window.storeState.slides.length;
         else currentSlideIndex = (currentSlideIndex - 1 + window.storeState.slides.length) % window.storeState.slides.length;
         updateSliderPosition();
+        restartSliderAutoplay();
       }
     };
   } else {
@@ -1836,9 +1862,9 @@ window.openProductDetails = (id, pushState = true) => {
   const faqContainer = document.getElementById('detailFaqContainer');
   const faqList = document.getElementById('detailFaqList');
   if (prod.faqText && prod.faqText.trim()) {
-    faqContainer.style.display = 'block';
     faqList.replaceChildren();
-    const blocks = prod.faqText.split(/\n\n+/);
+    const blocks = prod.faqText.trim().split(/\n\n+/);
+    let faqCount = 0;
     blocks.forEach(block => {
       const lines = block.split('\n').filter(l => l.trim());
       if (lines.length >= 2) {
@@ -1850,8 +1876,17 @@ window.openProductDetails = (id, pushState = true) => {
         const qBtn = item.querySelector('.faq-question');
         qBtn.onclick = () => { qBtn.classList.toggle('active'); qBtn.nextElementSibling.classList.toggle('open'); };
         faqList.appendChild(item);
+        faqCount += 1;
       }
     });
+    if (faqCount === 0) {
+      const item = document.createElement('div');
+      item.className = 'faq-item';
+      const fallbackHtml = prod.faqText.trim().split('\n').filter(l => l.trim()).map(l => linkify(l)).join('<br>');
+      item.innerHTML = `<div class="faq-answer open" style="display:block; padding:12px;">${fallbackHtml}</div>`;
+      faqList.appendChild(item);
+    }
+    faqContainer.style.display = 'block';
   } else {
     faqContainer.style.display = 'none';
   }
@@ -1940,7 +1975,7 @@ window.addToCartDirect = (prodId, event) => {
   if (!event && addBtn && addBtn.classList.contains('requires-variant') && window.currentProductId === prodId) {
     addBtn.classList.remove('shake-alert'); void addBtn.offsetWidth; addBtn.classList.add('shake-alert');
     document.getElementById('detailBuyNowBtn')?.classList.add('shake-alert');
-    window.showToast('الرجاء اختيار الباقة أولاً!', 'error');
+    window.showToast(t('الرجاء اختيار الباقة أولاً!', 'Please select a package first!'), 'error');
     return;
   }
   if (prod && isProductAvailable(prod)) {
@@ -1954,7 +1989,7 @@ window.addToCartDirect = (prodId, event) => {
     const totalAlreadyInCart = getCartQtyForItem(prod.id, variantId);
 
     if (totalAlreadyInCart + qtyToAdd > maxStock) {
-      return window.showToast(`الحد الأقصى المتاح بالمخزون هو ${maxStock} فقط!`, 'error');
+      return window.showToast(t(`الحد الأقصى المتاح بالمخزون هو ${maxStock} فقط!`, `Maximum available stock is ${maxStock}!`), 'error');
     }
 
     const existingItem = window.storeState.cart.find(item => item.id === prod.id && (item.variantId || null) === (variantId || null) && !item.bundleSourceId);
@@ -1982,7 +2017,7 @@ window.addBundleToCart = (prodId1, prodId2, discountPercent) => {
   const p1 = window.storeState.products.find(x => x.id === prodId1);
   const p2 = window.storeState.products.find(x => x.id === prodId2);
   if (!p1 || !p2 || !isProductAvailable(p1) || !isProductAvailable(p2)) {
-    return window.showToast('أحد منتجات العرض غير متوفر حالياً!', 'error');
+    return window.showToast(t('أحد منتجات العرض غير متوفر حالياً!', 'One of the bundle items is currently unavailable!'), 'error');
   }
 
   const activeVar = (window.currentSelectedVariant && window.currentProductId === prodId1)
@@ -1996,7 +2031,7 @@ window.addBundleToCart = (prodId1, prodId2, discountPercent) => {
   const max1 = getItemMaxStock(p1, varId1);
   const max2 = getItemMaxStock(p2, varId2);
   if (getCartQtyForItem(p1.id, varId1) + 1 > max1 || getCartQtyForItem(p2.id, varId2) + 1 > max2) {
-    return window.showToast('الكمية المتاحة في المخزون لأحد منتجات العرض لا تكفي!', 'error');
+    return window.showToast(t('الكمية المتاحة في المخزون لأحد منتجات العرض لا تكفي!', 'Insufficient stock for one of the bundle products!'), 'error');
   }
 
   const bundlePairId = `bnd_${Date.now()}_${Math.random().toString(36).substr(2, 4)}`;
@@ -2008,8 +2043,8 @@ window.addBundleToCart = (prodId1, prodId2, discountPercent) => {
 
   const baseItemPrice = activeVar ? activeVar.price : p1.price;
   item1.price = baseItemPrice * (1 - discountPercent / 100);
-  item1.titleAr = (p1.titleAr || p1.title) + (activeVar ? ` - ${activeVar.nameAr}` : '') + ` [باندل مخفض]`;
-  item1.titleEn = (p1.titleEn || p1.title) + (activeVar ? ` - ${activeVar.nameEn}` : '') + ` [Bundle]`;
+  item1.titleAr = (p1.titleAr || p1.title) + (activeVar ? ` - ${activeVar.nameAr || activeVar.nameEn}` : '') + ` [باندل مخفض]`;
+  item1.titleEn = (p1.titleEn || p1.title) + (activeVar ? ` - ${activeVar.nameEn || activeVar.nameAr}` : '') + ` [Bundle]`;
   if (varId1) item1.variantId = varId1;
 
   const item2 = JSON.parse(JSON.stringify(p2));
@@ -2020,13 +2055,13 @@ window.addBundleToCart = (prodId1, prodId2, discountPercent) => {
 
   const targetBasePrice = targetVar ? targetVar.price : p2.price;
   item2.price = targetBasePrice * (1 - discountPercent / 100);
-  item2.titleAr = (p2.titleAr || p2.title) + (targetVar ? ` - ${targetVar.nameAr}` : '') + ` [باندل مخفض]`;
-  item2.titleEn = (p2.titleEn || p2.title) + (targetVar ? ` - ${targetVar.nameEn}` : '') + ` [Bundle]`;
+  item2.titleAr = (p2.titleAr || p2.title) + (targetVar ? ` - ${targetVar.nameAr || targetVar.nameEn}` : '') + ` [باندل مخفض]`;
+  item2.titleEn = (p2.titleEn || p2.title) + (targetVar ? ` - ${targetVar.nameEn || targetVar.nameAr}` : '') + ` [Bundle]`;
   if (varId2) item2.variantId = varId2;
 
   window.storeState.cart.push(item1, item2);
   window.updateCartBadge();
-  window.showToast('🎁 تمت إضافة عرض الباندل المخفض للسلة بنجاح!', 'success');
+  window.showToast(t('🎁 تمت إضافة عرض الباندل المخفض للسلة بنجاح!', '🎁 Bundle deal added to cart!'), 'success');
 };
 
 const openCheckoutModalFresh = () => {
@@ -2036,7 +2071,7 @@ const openCheckoutModalFresh = () => {
   if (promoInput) promoInput.value = activePromo ? activePromo.code : '';
   if (promoMsg) {
     if (activePromo) {
-      promoMsg.textContent = `تم تطبيق خصم ${activePromo.discount}% ✅`;
+      promoMsg.textContent = t(`تم تطبيق خصم ${activePromo.discount}% ✅`, `${activePromo.discount}% discount applied ✅`);
       promoMsg.style.color = 'var(--success)';
     } else {
       promoMsg.textContent = '';
@@ -2054,7 +2089,7 @@ window.buyNowDirect = (prodId) => {
   if (buyNowBtn && buyNowBtn.classList.contains('requires-variant') && window.currentProductId === prodId) {
     buyNowBtn.classList.remove('shake-alert'); void buyNowBtn.offsetWidth; buyNowBtn.classList.add('shake-alert');
     document.getElementById('detailAddToCartBtn')?.classList.add('shake-alert');
-    window.showToast('الرجاء اختيار الباقة أولاً!', 'error');
+    window.showToast(t('الرجاء اختيار الباقة أولاً!', 'Please select a package first!'), 'error');
     return;
   }
   if (prod && isProductAvailable(prod)) {
@@ -2069,12 +2104,12 @@ window.buyNowDirect = (prodId) => {
       const variantId = selectedVar ? (selectedVar.id || selectedVar.nameEn) : null;
       const maxStock = getItemMaxStock(prod, variantId);
       if (qtyToBuy > maxStock) {
-        return window.showToast(`الحد الأقصى المتاح بالمخزون هو ${maxStock} فقط!`, 'error');
+        return window.showToast(t(`الحد الأقصى المتاح بالمخزون هو ${maxStock} فقط!`, `Maximum available stock is ${maxStock}!`), 'error');
       }
       cartItem.quantity = qtyToBuy;
       if (selectedVar) {
         cartItem.price = selectedVar.price;
-        cartItem.titleAr = (prod.titleAr || prod.title) + ` - ${selectedVar.nameAr}`;
+        cartItem.titleAr = (prod.titleAr || prod.title) + ` - ${selectedVar.nameAr || selectedVar.nameEn}`;
         cartItem.titleEn = (prod.titleEn || prod.title) + ` - ${selectedVar.nameEn || selectedVar.nameAr}`;
         cartItem.variantId = variantId;
       }
@@ -2088,7 +2123,7 @@ window.buyNowDirect = (prodId) => {
     if (!currentUserProfile) {
       window.pendingPostLoginAction = startBuyNow;
       document.getElementById('loginBtnNav')?.click();
-      window.showToast('سجّل دخولك أولاً وسنكمل عملية الشراء تلقائياً!', 'normal');
+      window.showToast(t('سجّل دخولك أولاً وسنكمل عملية الشراء تلقائياً!', 'Sign in first and we will resume checkout automatically!'), 'normal');
       return;
     }
     startBuyNow();
@@ -2106,14 +2141,15 @@ window.changeCartQuantity = (index, delta) => {
   if (item.bundlePairId && delta < 0) {
     window.storeState.cart = window.storeState.cart.filter(x => x.bundlePairId !== item.bundlePairId);
   } else if (item.bundlePairId && delta > 0) {
-    return window.showToast('عروض الباندل تضاف كحزمة واحدة.', 'normal');
+    return window.showToast(t('عروض الباندل تضاف كحزمة واحدة.', 'Bundle offers are added as a fixed pair.'), 'normal');
   } else {
     const nextQty = (item.quantity || 1) + delta;
     if (delta > 0) {
       const liveProd = window.storeState.products.find(p => p.id === item.id) || item;
       const maxStock = getItemMaxStock(liveProd, item.variantId);
-      if (nextQty > maxStock) {
-        return window.showToast(`الحد الأقصى المتاح بالمخزون هو ${maxStock} فقط!`, 'error');
+      const totalInCartForItem = getCartQtyForItem(item.id, item.variantId);
+      if (totalInCartForItem + delta > maxStock) {
+        return window.showToast(t(`الحد الأقصى المتاح بالمخزون هو ${maxStock} فقط!`, `Maximum available stock is ${maxStock}!`), 'error');
       }
     }
     if (nextQty <= 0) window.storeState.cart.splice(index, 1);
@@ -2142,6 +2178,19 @@ const reconcileCartWithLiveProducts = () => {
   const productsMap = {};
   products.forEach(p => { productsMap[p.id] = p; });
   let changed = false;
+
+  const filtered = window.storeState.cart.filter(item => {
+    const dbProd = productsMap[item.id];
+    if (!dbProd || dbProd.isActive === false) {
+      changed = true;
+      return false;
+    }
+    return true;
+  });
+  if (filtered.length !== window.storeState.cart.length) {
+    window.storeState.cart = filtered;
+    window.updateCartBadge();
+  }
 
   window.storeState.cart.forEach(item => {
     const dbProd = productsMap[item.id];
@@ -2290,13 +2339,16 @@ window.reorderFromOrder = (orderId) => {
 
   const grouped = new Map();
   rawItems.forEach(it => {
-    const key = `${it.id}__${it.variantId || 'main'}`;
-    if (!grouped.has(key)) grouped.set(key, { id: it.id, variantId: it.variantId || null, qty: 0 });
+    const key = `${it.id}__${it.variantId || 'main'}__${it.bundlePairId || 'single'}`;
+    if (!grouped.has(key)) grouped.set(key, { id: it.id, variantId: it.variantId || null, bundleSourceId: it.bundleSourceId || null, bundlePairId: it.bundlePairId || null, qty: 0 });
     grouped.get(key).qty += 1;
   });
 
+  const productsMap = {};
+  (window.storeState.products || []).forEach(p => { productsMap[p.id] = p; });
+
   let addedCount = 0;
-  grouped.forEach(({ id, variantId, qty }) => {
+  grouped.forEach(({ id, variantId, bundleSourceId, bundlePairId, qty }) => {
     const prod = window.storeState.products.find(p => p.id === id && isProductAvailable(p));
     if (!prod) return;
     let selectedVar = null;
@@ -2309,7 +2361,7 @@ window.reorderFromOrder = (orderId) => {
     const qtyToAdd = Math.min(qty, maxStock - alreadyInCart);
     if (qtyToAdd <= 0) return;
 
-    const existing = window.storeState.cart.find(c => c.id === prod.id && (c.variantId || null) === (variantId || null) && !c.bundleSourceId);
+    const existing = !bundlePairId && window.storeState.cart.find(c => c.id === prod.id && (c.variantId || null) === (variantId || null) && !c.bundleSourceId);
     if (existing) {
       existing.quantity = (existing.quantity || 1) + qtyToAdd;
     } else {
@@ -2317,10 +2369,19 @@ window.reorderFromOrder = (orderId) => {
       cartItem.cartItemId = Date.now() + Math.random();
       cartItem.quantity = qtyToAdd;
       cartItem.variantId = variantId || null;
+      if (bundleSourceId) cartItem.bundleSourceId = bundleSourceId;
+      if (bundlePairId) cartItem.bundlePairId = bundlePairId;
+      const baseUnit = selectedVar ? Number(selectedVar.price || 0) : Number(prod.price || 0);
+      const disc = bundlePairId ? getVerifiedBundleDiscount(cartItem, rawItems, productsMap) : 0;
+      cartItem.price = disc > 0 ? Number((baseUnit * (1 - disc / 100)).toFixed(2)) : baseUnit;
+      const bTagAr = bundlePairId ? ' [باندل مخفض]' : '';
+      const bTagEn = bundlePairId ? ' [Bundle]' : '';
       if (selectedVar) {
-        cartItem.price = Number(selectedVar.price || 0);
-        cartItem.titleAr = (prod.titleAr || prod.title) + ` - ${selectedVar.nameAr || selectedVar.nameEn}`;
-        cartItem.titleEn = (prod.titleEn || prod.title) + ` - ${selectedVar.nameEn || selectedVar.nameAr}`;
+        cartItem.titleAr = (prod.titleAr || prod.title) + ` - ${selectedVar.nameAr || selectedVar.nameEn}` + bTagAr;
+        cartItem.titleEn = (prod.titleEn || prod.title) + ` - ${selectedVar.nameEn || selectedVar.nameAr}` + bTagEn;
+      } else if (bundlePairId) {
+        cartItem.titleAr = (prod.titleAr || prod.title) + bTagAr;
+        cartItem.titleEn = (prod.titleEn || prod.title) + bTagEn;
       }
       window.storeState.cart.push(cartItem);
     }
@@ -2344,11 +2405,12 @@ window.markOrdersAsSeen = () => {
   const myOrders = window.storeState.orders.filter(o => o.uid === currentUserProfile.uid);
   const completedIds = myOrders.filter(o => o.status === 'completed').map(o => o.id);
   localStorage.setItem('bn_seen_orders', JSON.stringify(completedIds));
+  const hasPendingAdmin = window.checkIsAdmin() && window.storeState.orders.some(o => o.status === 'pending');
+  const dotDisp = hasPendingAdmin ? 'inline-block' : 'none';
   const notifDot = document.getElementById('notificationDot');
-  if (notifDot) {
-    const hasPendingAdmin = window.checkIsAdmin() && window.storeState.orders.some(o => o.status === 'pending');
-    notifDot.style.display = hasPendingAdmin ? 'inline-block' : 'none';
-  }
+  if (notifDot) notifDot.style.display = dotDisp;
+  const notifDotMob = document.getElementById('notificationDotMobile');
+  if (notifDotMob) notifDotMob.style.display = dotDisp;
 };
 
 window.renderUserOrders = () => {
@@ -2553,7 +2615,9 @@ const resolveValidatedPromo = (targetCart) => {
   return livePromo;
 };
 
+let isSubmittingCheckout = false;
 const processCheckout = async (isWhatsApp) => {
+  if (isSubmittingCheckout) return;
   const targetCart = window.isBuyNowCheckout ? [window.buyNowItem] : window.storeState.cart;
   if (!currentUserProfile || !targetCart || !targetCart.length) return;
 
@@ -2574,15 +2638,6 @@ const processCheckout = async (isWhatsApp) => {
     return window.showToast(t('برجاء إكمال جميع البيانات الأساسية للتحويل', 'Please complete all transfer details'), 'error');
   }
 
-  const dupOrder = (window.storeState.orders || []).find(o => o.uid === currentUserProfile.uid && String(o.transactionId || '').trim() === transactionId && o.status !== 'cancelled');
-  if (dupOrder) {
-    const proceedDup = await window.showConfirmDialog(
-      t('تم استخدام رقم العملية هذا في طلب سابق، هل أنت متأكد من المتابعة؟', 'This Transaction ID was used in a previous order. Continue anyway?'),
-      t('تنبيه تكرار رقم العملية', 'Duplicate Transaction ID')
-    );
-    if (!proceedDup) return;
-  }
-
   const methodValue = document.getElementById('paymentMethod').value;
   if (methodValue === 'crypto') {
     const cryptoSelect = document.getElementById('cryptoNetworkSelect');
@@ -2596,10 +2651,19 @@ const processCheckout = async (isWhatsApp) => {
 
   const btn = isWhatsApp ? document.getElementById('whatsappCheckoutBtn') : document.getElementById('confirmOrderBtn');
   const origHTML = btn.innerHTML;
+  isSubmittingCheckout = true;
   btn.innerHTML = t('جاري الإرسال ⏳...', 'Submitting ⏳...');
   btn.disabled = true;
 
   try {
+    const dupOrder = (window.storeState.orders || []).find(o => o.uid === currentUserProfile.uid && String(o.transactionId || '').trim() === transactionId && o.status !== 'cancelled');
+    if (dupOrder) {
+      const proceedDup = await window.showConfirmDialog(
+        t('تم استخدام رقم العملية هذا في طلب سابق، هل أنت متأكد من المتابعة؟', 'This Transaction ID was used in a previous order. Continue anyway?'),
+        t('تنبيه تكرار رقم العملية', 'Duplicate Transaction ID')
+      );
+      if (!proceedDup) return;
+    }
     let receiptUrl = '';
     if (receiptFileInput && receiptFileInput.files[0]) {
       receiptUrl = await uploadImageToImgBB(receiptFileInput.files[0], { isReceipt: true, preset: 'receipt' });
@@ -2705,7 +2769,7 @@ const processCheckout = async (isWhatsApp) => {
 
       transaction.set(newOrderRef, {
         uid: currentUserProfile.uid,
-        userEmail: currentUserProfile.email,
+        userEmail: window.auth?.currentUser?.email || currentUserProfile.email,
         items: cartItemsDetails,
         productIds,
         productId: productIds[0],
@@ -2728,7 +2792,7 @@ const processCheckout = async (isWhatsApp) => {
     });
 
     const appliedPromoSnapshot = validatedPromo;
-    sendStoreEmail({
+    await sendStoreEmail({
       type: 'order_received',
       orderId: newOrderRef.id,
       customerName: currentUserProfile?.name || currentUserProfile?.email || 'عميلنا العزيز',
@@ -2740,7 +2804,9 @@ const processCheckout = async (isWhatsApp) => {
       senderInfo,
       transactionId,
       customerData
-    }).catch(() => {});
+    }).catch((mailErr) => {
+      console.warn('Order received email error:', mailErr?.status, mailErr?.message);
+    });
     if (window.isBuyNowCheckout) {
       window.buyNowItem = null;
       window.isBuyNowCheckout = false;
@@ -2781,8 +2847,9 @@ const processCheckout = async (isWhatsApp) => {
       window.showToast(t('🎉 تم إرسال طلبك بنجاح! راجع "حسابي" لمتابعة الحالة.', '🎉 Order submitted! Check My Account to track status.'), 'success');
     }
   } catch (err) {
-    window.showToast(err.message || 'حدث خطأ، تأكد من اتصالك.', 'error');
+    window.showToast(err.message || t('حدث خطأ، تأكد من اتصالك.', 'An error occurred, check your connection.'), 'error');
   } finally {
+    isSubmittingCheckout = false;
     btn.innerHTML = origHTML;
     btn.disabled = false;
   }
@@ -2821,10 +2888,15 @@ window.loadMoreAdminOrders = () => {
 const loadSeoFromDB = (data) => {
   if (data.seo) {
     if (data.seo.title) {
+      customSeoMeta.title = data.seo.title;
       document.getElementById('metaTitle').textContent = data.seo.title;
       document.getElementById('metaOgTitle').content = data.seo.title;
+      if (document.getElementById('homeView')?.style.display !== 'none') {
+        document.title = data.seo.title;
+      }
     }
     if (data.seo.desc) {
+      customSeoMeta.desc = data.seo.desc;
       document.getElementById('metaDesc').content = data.seo.desc;
       document.getElementById('metaOgDesc').content = data.seo.desc;
     }
@@ -2952,6 +3024,12 @@ const setupUIInteractions = () => {
 
   document.querySelectorAll('.modal').forEach(modal => {
     modal.addEventListener('click', (e) => {
+      if (modal.id === 'lightboxModal') {
+        if (e.target.id === 'lightboxModal' || e.target.classList.contains('lightbox-wrapper')) {
+          closeModalEl(modal);
+        }
+        return;
+      }
       if (e.target === modal && modal.id !== 'confirmDialogModal') {
         closeModalEl(modal);
       }
@@ -3087,9 +3165,9 @@ const initApp = () => {
       if (isDataLoaded) window.renderProducts();
 
       const whatsappBtn = document.getElementById('whatsappBtn');
-      if (whatsappBtn) whatsappBtn.href = `https://wa.me/${window.storeState.whatsapp}?text=استفسار:`;
+      if (whatsappBtn) whatsappBtn.href = `https://wa.me/${window.storeState.whatsapp}?text=${encodeURIComponent('استفسار:')}`;
       const footerContactBtn = document.getElementById('footerContactBtn');
-      if (footerContactBtn) footerContactBtn.href = `https://wa.me/${window.storeState.whatsapp}?text=استفسار من قسم اتصل بنا:`;
+      if (footerContactBtn) footerContactBtn.href = `https://wa.me/${window.storeState.whatsapp}?text=${encodeURIComponent('استفسار من قسم اتصل بنا:')}`;
     }
   });
 
@@ -3108,8 +3186,11 @@ const initApp = () => {
     const myCompletedOrders = ords.filter(o => o.uid === userUid && o.status === 'completed');
     const hasUnseenCompleted = myCompletedOrders.some(o => !seenOrders.includes(o.id));
     const hasPendingAdmin = window.checkIsAdmin() && ords.some(o => o.status === 'pending');
+    const showDot = (hasUnseenCompleted || hasPendingAdmin) ? 'inline-block' : 'none';
     const notifDot = document.getElementById('notificationDot');
-    if (notifDot) notifDot.style.display = (hasUnseenCompleted || hasPendingAdmin) ? 'inline-block' : 'none';
+    if (notifDot) notifDot.style.display = showDot;
+    const notifDotMob = document.getElementById('notificationDotMobile');
+    if (notifDotMob) notifDotMob.style.display = showDot;
 
     if (window.checkIsAdmin()) {
       if (window.renderAdminOrders) window.renderAdminOrders();
@@ -3217,10 +3298,12 @@ const initApp = () => {
       pendingOrdersCache = [];
       window.storeState.orders = [];
       if (wasSignedIn) {
-        window.storeState.cart = [];
         window.storeState.wishlist = [];
-        window.updateCartBadge();
       }
+      const notifDot = document.getElementById('notificationDot');
+      if (notifDot) notifDot.style.display = 'none';
+      const notifDotMob = document.getElementById('notificationDotMobile');
+      if (notifDotMob) notifDotMob.style.display = 'none';
       window.renderUserOrders();
       window.renderUserWishlist();
       if (document.getElementById('cartModal')) window.renderCartModal();
@@ -3252,7 +3335,7 @@ const initApp = () => {
     const maxStock = prod ? getItemMaxStock(prod, variantId) : Infinity;
     const next = Math.max(1, (window.detailSelectedQty || 1) + delta);
     if (next > maxStock) {
-      return window.showToast(`الحد الأقصى المتاح بالمخزون هو ${maxStock} فقط!`, 'error');
+      return window.showToast(t(`الحد الأقصى المتاح بالمخزون هو ${maxStock} فقط!`, `Maximum available stock is ${maxStock}!`), 'error');
     }
     window.detailSelectedQty = next;
     const valEl = document.getElementById('detailQtyVal');
@@ -3288,7 +3371,7 @@ const initApp = () => {
       window.pendingPostLoginAction = proceed;
       document.getElementById('cartModal').style.display = 'none';
       document.getElementById('loginBtnNav')?.click();
-      return window.showToast('سجّل دخولك أولاً وسنفتح لك الدفع تلقائياً!', 'normal');
+      return window.showToast(t('سجّل دخولك أولاً وسنفتح لك الدفع تلقائياً!', 'Sign in first and we will open checkout automatically!'), 'normal');
     }
     proceed();
   });
@@ -3318,7 +3401,7 @@ const initApp = () => {
         const isInCart = targetCart.some(item => item.id === promo.productId);
         if (!isInCart) {
           activePromo = null;
-          setMsgs('الكود غير مخصص للسلة ❌', 'var(--danger)');
+          setMsgs(t('الكود غير مخصص للسلة ❌', 'Promo code is not valid for items in cart ❌'), 'var(--danger)');
           updateCheckoutPriceDisplay();
           window.renderCartModal();
           return;
@@ -3329,10 +3412,10 @@ const initApp = () => {
         const el = document.getElementById(id);
         if (el && el.value.trim().toLowerCase() !== input) el.value = promo.code;
       });
-      setMsgs(`تم تطبيق خصم ${promo.discount}% ✅`, 'var(--success)');
+      setMsgs(t(`تم تطبيق خصم ${promo.discount}% ✅`, `${promo.discount}% discount applied ✅`), 'var(--success)');
     } else {
       activePromo = null;
-      setMsgs('الكود غير صحيح أو منتهي! ❌', 'var(--danger)');
+      setMsgs(t('الكود غير صحيح أو منتهي! ❌', 'Invalid or expired promo code! ❌'), 'var(--danger)');
     }
     updateCheckoutPriceDisplay();
     window.renderCartModal();
@@ -3489,7 +3572,8 @@ const initApp = () => {
   });
 
   let searchDebounce = null;
-  document.getElementById('searchInput')?.addEventListener('input', (e) => {
+  const searchInputEl = document.getElementById('searchInput');
+  searchInputEl?.addEventListener('input', (e) => {
     const val = e.target.value;
     clearTimeout(searchDebounce);
     searchDebounce = setTimeout(() => {
@@ -3497,6 +3581,20 @@ const initApp = () => {
       window.renderProducts();
       renderLiveSearchDropdown(val);
     }, 150);
+  });
+  searchInputEl?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      clearTimeout(searchDebounce);
+      currentPage = 1;
+      window.renderProducts();
+      const dd = document.getElementById('liveSearchDropdown');
+      if (dd) dd.style.display = 'none';
+      document.getElementById('desktopHeaderWrapper')?.classList.remove('show-mobile-menu');
+      document.getElementById('mobileMenuBackdrop')?.classList.remove('active');
+      searchInputEl.blur();
+      window.navigate('home');
+    }
   });
 
   document.getElementById('closeLightboxBtn')?.addEventListener('click', () => {
