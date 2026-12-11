@@ -1540,7 +1540,7 @@ window.openProductDetails = (id, pushState = true) => {
     const homeLink = document.createElement('a');
     homeLink.href = '?';
     homeLink.textContent = translations[currentLang].nav_home;
-    homeLink.onclick = (e) => { e.preventDefault(); currentCategory = 'all'; window.renderCategoriesBar(); window.renderProducts(); window.navigate('home'); };
+    homeLink.onclick = (e) => { e.preventDefault(); currentCategory = 'all'; window.showAllGridMode = false; window.renderCategoriesBar(); window.renderProducts(); window.navigate('home'); };
     breadcrumb.appendChild(homeLink);
 
     if (catLabel) {
@@ -2207,9 +2207,15 @@ const reconcileCartWithLiveProducts = () => {
       }
     }
     const disc = item.bundlePairId ? getVerifiedBundleDiscount(item, window.storeState.cart, productsMap) : 0;
-    const nextPrice = disc > 0 ? Number((basePrice * (1 - disc / 100)).toFixed(2)) : basePrice;
-    const bundleTagAr = item.bundlePairId ? ' [باندل مخفض]' : '';
-    const bundleTagEn = item.bundlePairId ? ' [Bundle]' : '';
+    const isActiveBundle = Boolean(item.bundlePairId && disc > 0);
+    if (item.bundlePairId && disc <= 0) {
+      delete item.bundlePairId;
+      delete item.bundleSourceId;
+      changed = true;
+    }
+    const nextPrice = isActiveBundle ? Number((basePrice * (1 - disc / 100)).toFixed(2)) : basePrice;
+    const bundleTagAr = isActiveBundle ? ' [باندل مخفض]' : '';
+    const bundleTagEn = isActiveBundle ? ' [Bundle]' : '';
     const nextTitleAr = (dbProd.titleAr || dbProd.title || '') + (varNameAr ? ` - ${varNameAr}` : '') + bundleTagAr;
     const nextTitleEn = (dbProd.titleEn || dbProd.title || '') + (varNameEn ? ` - ${varNameEn}` : '') + bundleTagEn;
     if (item.price !== nextPrice || item.titleAr !== nextTitleAr || item.titleEn !== nextTitleEn || item.imgUrl !== dbProd.imgUrl) {
@@ -2571,7 +2577,8 @@ const updateCheckoutPriceDisplay = () => {
     }
   }
 
-  const finalPrice = Math.max(0, totalPrice - totalDiscountVal).toFixed(currency === 'EGP' ? 0 : 2);
+  const minFloor = totalPrice > 0 ? (currency === 'EGP' ? 1 : 0.01) : 0;
+  const finalPrice = Math.max(minFloor, totalPrice - totalDiscountVal).toFixed(currency === 'EGP' ? 0 : 2);
   const discountText = activePromo ? ` (${t('وفّرت', 'Saved')}: ${totalDiscountVal.toFixed(currency === 'EGP' ? 0 : 2)} ${currency})` : '';
   const selectedProductInput = document.getElementById('selectedProduct');
   if (selectedProductInput) {
@@ -2871,8 +2878,7 @@ const handleShare = async (title, text, url) => {
   if (navigator.share) {
     try { await navigator.share({ title, text, url }); } catch (err) {}
   } else {
-    navigator.clipboard.writeText(url);
-    window.showToast('تم نسخ الرابط! 📋', 'success');
+    copyTextSafe(url, t('تم نسخ الرابط! 📋', 'Link copied! 📋'));
   }
 };
 document.getElementById('shareBtn')?.addEventListener('click', () => handleShare('BN MAX Store', 'أفضل متجر للخدمات الرقمية!', window.location.href));
@@ -2880,10 +2886,6 @@ document.getElementById('shareProductBtn')?.addEventListener('click', () => {
   const title = document.getElementById('detailTitle').textContent;
   handleShare(title, `شاهد هذا المنتج على BN MAX: ${title}`, window.location.href);
 });
-
-window.loadMoreAdminOrders = () => {
-  window.adminOrdersLimit += 20;
-};
 
 const loadSeoFromDB = (data) => {
   if (data.seo) {
@@ -3010,11 +3012,16 @@ const setupUIInteractions = () => {
     if (modal.id === 'checkoutModal' && window.isBuyNowCheckout) {
       window.isBuyNowCheckout = false;
       window.buyNowItem = null;
-      if (savedCartPromo) {
-        activePromo = savedCartPromo;
-        savedCartPromo = null;
-        window.renderCartModal();
+      activePromo = savedCartPromo || null;
+      savedCartPromo = null;
+      const cartPromoIn = document.getElementById('cartPromoCodeInput');
+      const cartPromoMsg = document.getElementById('cartPromoMsg');
+      if (cartPromoIn) cartPromoIn.value = activePromo ? activePromo.code : '';
+      if (cartPromoMsg) {
+        cartPromoMsg.textContent = activePromo ? t(`تم تطبيق خصم ${activePromo.discount}% ✅`, `${activePromo.discount}% discount applied ✅`) : '';
+        cartPromoMsg.style.color = activePromo ? 'var(--success)' : '';
       }
+      window.renderCartModal();
     }
   };
 
@@ -3388,8 +3395,10 @@ const initApp = () => {
       return;
     }
     const promo = window.storeState.promos?.find(p => p.code.toLowerCase() === input);
+    const targetIds = window.isBuyNowCheckout ? ['promoMsg'] : ['promoMsg', 'cartPromoMsg'];
+    const targetInputIds = window.isBuyNowCheckout ? ['promoCodeInput'] : ['promoCodeInput', 'cartPromoCodeInput'];
     const setMsgs = (text, color) => {
-      ['promoMsg', 'cartPromoMsg'].forEach(id => {
+      targetIds.forEach(id => {
         const el = document.getElementById(id);
         if (el) { el.textContent = text; el.style.color = color; }
       });
@@ -3408,7 +3417,7 @@ const initApp = () => {
         }
       }
       activePromo = promo;
-      ['promoCodeInput', 'cartPromoCodeInput'].forEach(id => {
+      targetInputIds.forEach(id => {
         const el = document.getElementById(id);
         if (el && el.value.trim().toLowerCase() !== input) el.value = promo.code;
       });

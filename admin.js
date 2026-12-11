@@ -148,7 +148,7 @@ window.copyCustomerData = (encodedText) => {
 window.addVariantInput = (v = { id: '', nameAr: '', nameEn: '', price: '', oldPrice: '', stockQuantity: '', vaultCodes: '' }) => {
   const list = document.getElementById('variantsList');
   if (!list) return;
-  const variantUniqueId = v.id || `v_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`;
+  const variantUniqueId = v.id || v.nameEn || `v_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`;
   const div = document.createElement('div');
   div.className = 'admin-item-row variant-row';
   div.style.flexDirection = 'column';
@@ -714,6 +714,15 @@ window.renderAdminOrders = () => {
   const searchInput = document.getElementById('adminOrderSearch');
   const statusFilter = document.getElementById('adminOrderStatusFilter')?.value || 'all';
   if (!pendingList || !archivedList) return;
+  [pendingList, archivedList].forEach(el => {
+    if (el.dataset.copyBound !== '1') {
+      el.dataset.copyBound = '1';
+      el.addEventListener('click', (ev) => {
+        const copyBtn = ev.target.closest('[data-copy-customer]');
+        if (copyBtn) window.copyCustomerData(copyBtn.getAttribute('data-copy-customer') || '');
+      });
+    }
+  });
   pendingList.replaceChildren();
   archivedList.replaceChildren();
 
@@ -753,7 +762,7 @@ window.renderAdminOrders = () => {
       : `<div style="margin-top:6px;"><small style="color:var(--warning);">📲 لم يُرفق إيصال بالموقع (تحقق من واتساب)</small></div>`;
     const deleteBtn = isArchived ? `<button type="button" class="delete-btn" style="position:absolute; bottom:10px; inset-inline-end:10px; padding:4px 8px; font-size:11px;" onclick="window.deleteAdminOrder('${escapeHtml(o.id)}')">حذف نهائي 🗑️</button>` : '';
 
-    let html = `<div class="admin-item-row" style="flex-direction:column; align-items:flex-start; position:relative; padding-bottom: ${isArchived ? '42px' : '12px'}"><div style="width:100%; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:4px;"><strong>الطلب: <span style="color:var(--accent-neon);">${safeProductName}</span></strong><span style="font-size:11px; color:var(--text-muted);">${escapeHtml(window.formatDate(o.createdAt))}</span></div><div style="width:100%; margin-bottom:8px; line-height:1.65;"><strong>الإيميل:</strong> ${safeEmail}<br><small><strong>السعر:</strong> <span class="price-ltr" style="color:var(--accent-neon);">${safePrice} ${safeCurrency}</span> ${safePriceEgp} ${safeDiscount}</small><br><small><strong>طريقة الدفع:</strong> ${safePaymentMethod} | <strong>محول من:</strong> ${safeSender} | <strong style="color:var(--accent-neon);">رقم العملية:</strong> ${safeTxId}<br><strong style="color:var(--accent-neon);">بيانات الاستلام:</strong> ${safeCustomerData} <button type="button" onclick="window.copyCustomerData('${encodedCustomerData}')" style="background:var(--accent-neon); color:#000; border:none; padding:2px 7px; border-radius:4px; font-size:10.5px; font-weight:bold; cursor:pointer;">نسخ</button></small><br>${receiptView}<small style="display:block; margin-top:5px;"><strong>الحالة:</strong> <span style="color:${o.status === 'completed' ? 'var(--success)' : o.status === 'cancelled' ? 'var(--danger)' : 'var(--warning)'}">${safeStatus}</span></small>${isArchived && o.deliveredCode ? `<small style="display:block; color:var(--success);"><strong>الكود المُسلم:</strong> ${escapeHtml(o.deliveredCode)}</small>` : ''}</div>${deleteBtn}`;
+    let html = `<div class="admin-item-row" style="flex-direction:column; align-items:flex-start; position:relative; padding-bottom: ${isArchived ? '42px' : '12px'}"><div style="width:100%; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:4px;"><strong>الطلب: <span style="color:var(--accent-neon);">${safeProductName}</span></strong><span style="font-size:11px; color:var(--text-muted);">${escapeHtml(window.formatDate(o.createdAt))}</span></div><div style="width:100%; margin-bottom:8px; line-height:1.65;"><strong>الإيميل:</strong> ${safeEmail}<br><small><strong>السعر:</strong> <span class="price-ltr" style="color:var(--accent-neon);">${safePrice} ${safeCurrency}</span> ${safePriceEgp} ${safeDiscount}</small><br><small><strong>طريقة الدفع:</strong> ${safePaymentMethod} | <strong>محول من:</strong> ${safeSender} | <strong style="color:var(--accent-neon);">رقم العملية:</strong> ${safeTxId}<br><strong style="color:var(--accent-neon);">بيانات الاستلام:</strong> ${safeCustomerData} <button type="button" data-copy-customer="${encodedCustomerData}" style="background:var(--accent-neon); color:#000; border:none; padding:2px 7px; border-radius:4px; font-size:10.5px; font-weight:bold; cursor:pointer;">نسخ</button></small><br>${receiptView}<small style="display:block; margin-top:5px;"><strong>الحالة:</strong> <span style="color:${o.status === 'completed' ? 'var(--success)' : o.status === 'cancelled' ? 'var(--danger)' : 'var(--warning)'}">${safeStatus}</span></small>${isArchived && o.deliveredCode ? `<small style="display:block; color:var(--success);"><strong>الكود المُسلم:</strong> ${escapeHtml(o.deliveredCode)}</small>` : ''}</div>${deleteBtn}`;
     if (!isArchived) {
       html += `<div style="display:flex; gap:8px; width:100%; flex-wrap:wrap; margin-top:5px; border-top:1px dashed var(--border-color); padding-top:10px;"><input type="text" id="code_${escapeHtml(o.id)}" placeholder="اكتب كود التفعيل هنا (أو اتركه فارغاً للسحب من الخزنة)..." value="${escapeHtml(o.deliveredCode || '')}" style="flex:1; min-width:200px; padding:9px; border-radius:8px; background:var(--surface-1); color:var(--text-main); border:1px solid var(--border-color);"><button type="button" class="submit-btn" style="padding:8px 14px;" onclick="window.updateOrderStatus('${escapeHtml(o.id)}', 'completed', this)">إكمال ✅</button><button type="button" class="delete-btn" onclick="window.updateOrderStatus('${escapeHtml(o.id)}', 'cancelled', this)">إلغاء ❌</button></div>`;
     }
@@ -910,15 +919,22 @@ window.updateOrderStatus = async (orderId, status, triggerBtn = null) => {
     let codeToDeliver = codeInput ? codeInput.value.trim() : (order?.deliveredCode || '');
 
     if (status === 'cancelled') {
-      if (order) await window.refundOrderStock(order);
+      let targetOrder = order;
+      if (!targetOrder?.userEmail) {
+        try {
+          const liveSnap = await getDoc(orderRef);
+          if (liveSnap.exists()) targetOrder = { id: liveSnap.id, ...liveSnap.data() };
+        } catch (_) {}
+      }
+      if (targetOrder) await window.refundOrderStock(targetOrder);
       await updateDoc(orderRef, { status, deliveredCode: codeToDeliver, updatedAt: serverTimestamp() });
-      if (order?.userEmail) {
+      if (targetOrder?.userEmail) {
         sendStoreEmail({
           type: 'order_status',
           status: 'cancelled',
           orderId,
-          customerEmail: order.userEmail,
-          productName: order.productName || ''
+          customerEmail: targetOrder.userEmail,
+          productName: targetOrder.productName || ''
         }).catch((mailErr) => {
           console.warn('Order cancellation email failed:', mailErr?.status, mailErr?.message);
         });
@@ -1320,28 +1336,34 @@ window.saveProduct = async () => {
     let bannerUrl = bannerUrlEl ? (bannerUrlEl.value.trim() ? safeUrlLocal(bannerUrlEl.value.trim()) : '') : (oldP?.bannerUrl || '');
     const gallery = Array.isArray(window.tempGalleryUrls) ? [...window.tempGalleryUrls] : [];
 
-    window.lastImageCompressionInfo = null;
+    let compTotals = { orig: 0, comp: 0, count: 0 };
+    const trackCompression = (info) => {
+      if (!info) return;
+      compTotals.orig += info.originalSize || 0;
+      compTotals.comp += info.compressedSize || 0;
+      compTotals.count += 1;
+    };
     const uploadTasks = [];
     const coverInput = document.getElementById('newProdImgFileInput');
     if (coverInput && coverInput.files[0]) {
-      uploadTasks.push(window.uploadImageToImgBB(coverInput.files[0], { isReceipt: false, preset: 'cover' }).then(url => { imgUrl = url; }));
+      uploadTasks.push(window.uploadImageToImgBB(coverInput.files[0], { isReceipt: false, preset: 'cover', onCompressed: trackCompression }).then(url => { imgUrl = url; }));
     }
     const bannerInput = document.getElementById('newProdBannerFileInput');
     if (bannerInput && bannerInput.files[0]) {
-      uploadTasks.push(window.uploadImageToImgBB(bannerInput.files[0], { isReceipt: false, preset: 'banner' }).then(url => { bannerUrl = url; }));
+      uploadTasks.push(window.uploadImageToImgBB(bannerInput.files[0], { isReceipt: false, preset: 'banner', onCompressed: trackCompression }).then(url => { bannerUrl = url; }));
     }
     const galleryInput = document.getElementById('newProdGallery');
     if (galleryInput && galleryInput.files.length > 0) {
       const galResults = [];
       Array.from(galleryInput.files).forEach((f, idx) => {
-        uploadTasks.push(window.uploadImageToImgBB(f, { isReceipt: false, preset: 'gallery' }).then(url => { galResults[idx] = url; }));
+        uploadTasks.push(window.uploadImageToImgBB(f, { isReceipt: false, preset: 'gallery', onCompressed: trackCompression }).then(url => { galResults[idx] = url; }));
       });
       await Promise.all(uploadTasks);
       galResults.forEach(u => { if (u) gallery.push(u); });
     } else {
       await Promise.all(uploadTasks);
     }
-    const compInfo = window.lastImageCompressionInfo;
+    const compInfo = compTotals.count > 0 ? { originalSize: compTotals.orig, compressedSize: compTotals.comp } : null;
 
     let computedInStock = true;
     if (variants.length > 0) {

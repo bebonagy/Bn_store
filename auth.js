@@ -600,6 +600,12 @@ export const initAuth = (translations, initialLang, onUserChangeCallback) => {
       if (authModal) authModal.style.display = 'none';
       window.showToast(isAr ? '🎉 تم إنشاء الحساب وتفعيله بنجاح!' : '🎉 Account created and verified!', 'success');
 
+      clearResendCooldown();
+      sessionStorage.removeItem('bn_temp_reg');
+      tempSecurePassword = null;
+      otpFailedAttempts = 0;
+      resetOtpUiState(getLang());
+
       await sendStoreEmail(
         {
           type: 'welcome',
@@ -611,11 +617,6 @@ export const initAuth = (translations, initialLang, onUserChangeCallback) => {
         console.warn('Welcome email send failed:', mailErr?.status, mailErr?.message);
       });
 
-      clearResendCooldown();
-      sessionStorage.removeItem('bn_temp_reg');
-      tempSecurePassword = null;
-      otpFailedAttempts = 0;
-      resetOtpUiState(getLang());
       await runPendingPostLogin();
     } catch (e) {
       isCreatingEmailAccount = false;

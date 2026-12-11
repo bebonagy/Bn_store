@@ -74,7 +74,7 @@ html {
 body {
   background-color: var(--bg-color);
   color: var(--text-main);
-  overflow-x: hidden;
+  overflow-x: clip;
   position: relative;
   padding-bottom: 40px;
   line-height: 1.6;
@@ -834,8 +834,7 @@ html[data-theme="light"] .hero-banner-box.has-bg {
   position: absolute;
   top: 10px;
   bottom: auto;
-  left: 50%;
-  transform: translateX(-50%);
+  inset-inline-end: 12px;
   display: flex;
   gap: 6px;
   z-index: 10;
@@ -2998,6 +2997,11 @@ html[data-theme="light"] .buy-btn:hover:not(:disabled) {
 
 html[data-theme="light"] .buy-now-accent {
   background: var(--accent-neon);
+  color: #fff;
+}
+
+html[data-theme="light"] .buy-now-accent:hover:not(:disabled) {
+  background: #0284c7;
   color: #fff;
 }
 

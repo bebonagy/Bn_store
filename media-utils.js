@@ -127,7 +127,13 @@ export const uploadImageToImgBB = async (file, options = {}) => {
   if (!isReceipt && !window.checkIsAdmin?.()) throw new Error('غير مصرح برفع الصور!');
   if (isReceipt && !window.auth?.currentUser) throw new Error('يجب تسجيل الدخول لرفع الإيصال!');
 
+  let compInfo = null;
+  const origBefore = file.size;
   const compressedFile = await compressImage(file, preset);
+  if (compressedFile && compressedFile !== file) {
+    compInfo = { originalSize: origBefore, compressedSize: compressedFile.size };
+    if (typeof opts.onCompressed === 'function') opts.onCompressed(compInfo);
+  }
   const formData = new FormData();
   formData.append('image', compressedFile);
 

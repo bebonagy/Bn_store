@@ -60,9 +60,9 @@ const isAllowedOrigin = (req) => {
   return /^https:\/\/(bn-store-eg|bn-max)[a-z0-9-]*\.vercel\.app$/i.test(candidate);
 };
 
-const getGoogleFirebaseCerts = async () => {
+const getGoogleFirebaseCerts = async (forceRefresh = false) => {
   const now = Date.now();
-  if (cachedCerts && now < cachedCertsExpiresAt) return cachedCerts;
+  if (!forceRefresh && cachedCerts && now < cachedCertsExpiresAt) return cachedCerts;
   const resp = await fetch(GOOGLE_CERTS_URL);
   if (!resp.ok) throw new Error(`Certs fetch failed: ${resp.status}`);
   const cc = resp.headers.get("cache-control") || "";
@@ -86,9 +86,13 @@ const verifyFirebaseJwtLocally = async (idToken) => {
   }
   if (header?.alg !== "RS256" || !header?.kid) return null;
 
-  const certs = await getGoogleFirebaseCerts();
-  const certPem = certs?.[header.kid];
-  if (!certPem) return null;
+  let certs = await getGoogleFirebaseCerts(false);
+  let certPem = certs?.[header.kid];
+  if (!certPem) {
+    certs = await getGoogleFirebaseCerts(true);
+    certPem = certs?.[header.kid];
+    if (!certPem) throw new Error("Unknown Firebase cert kid");
+  }
 
   const verifier = crypto.createVerify("RSA-SHA256");
   verifier.update(`${parts[0]}.${parts[1]}`);
@@ -144,7 +148,18 @@ const verifyFirebaseIdToken = async (idToken) => {
 const checkOtpRateLimit = (req, email) => {
   const now = Date.now();
   const windowMs = 10 * 60 * 1000;
-  if (otpRateBuckets.size > 500) otpRateBuckets.clear();
+  if (otpRateBuckets.size > 500) {
+    for (const [k, list] of otpRateBuckets.entries()) {
+      const fresh = list.filter((ts) => now - ts < windowMs);
+      if (fresh.length) otpRateBuckets.set(k, fresh);
+      else otpRateBuckets.delete(k);
+    }
+    while (otpRateBuckets.size > 500) {
+      const firstKey = otpRateBuckets.keys().next().value;
+      if (firstKey === undefined) break;
+      otpRateBuckets.delete(firstKey);
+    }
+  }
 
   const forwarded = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim();
   const ipKey = `ip:${forwarded || req.socket?.remoteAddress || "unknown"}`;
@@ -158,7 +173,9 @@ const checkOtpRateLimit = (req, email) => {
     return true;
   };
 
-  return hit(emailKey, 5) && hit(ipKey, 12);
+  const emailAllowed = hit(emailKey, 5);
+  const ipAllowed = hit(ipKey, 12);
+  return emailAllowed && ipAllowed;
 };
 
 const sendViaResend = async (apiKey, { from, to, subject, html }, attempt = 1) => {
